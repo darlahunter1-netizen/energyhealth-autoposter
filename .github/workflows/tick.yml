@@ -46,6 +46,8 @@ jobs:
 
       - name: Is there anything to do?
         id: gate
+        env:
+          HEALTH_DRIVE_FOLDER: ${{ vars.HEALTH_DRIVE_FOLDER }}
         run: |
           set +e
           python -m rizhiykot_health.cli due
@@ -110,6 +112,8 @@ jobs:
         run: |
           set -uo pipefail
           today=$(python -c 'import os,datetime;print((datetime.datetime.now(datetime.UTC)+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))).strftime("%Y-%m-%d"))')
+          # A folder set but not passed here is the same as a folder not set:
+          # the day would be planned without its optional evening post.
           echo "account date: $today"
           python -m rizhiykot_health.cli plan --days 1 --start "$today" || true
           python -m rizhiykot_health.cli build || true
