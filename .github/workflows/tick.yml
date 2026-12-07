@@ -173,6 +173,17 @@ jobs:
             echo "needed=no" >> "$GITHUB_OUTPUT"
           fi
 
+      # Everything below works on a checkout, and only a tick that found work
+      # reaches it: a quiet tick stops two steps above, having spent almost
+      # nothing.
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.needed == 'yes'
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.needed == 'yes'
+        with:
+          python-version: "3.12"
+
       - name: Nothing to do - stop here
         if: steps.gate.outputs.needed != 'yes'
         run: echo "nothing to do this tick; the pipeline is alive and waiting"
