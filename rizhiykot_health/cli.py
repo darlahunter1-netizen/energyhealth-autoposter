@@ -126,8 +126,18 @@ def cmd_plan(config: Config, args) -> int:
     intake.queue_from_inbox(config, state)
     posts = intake.posts_from_state(state)
     if not posts:
-        print("nothing queued: run `watch` to pick up new posts, or import an export")
-        return 1
+        # Distinguishing "nothing new" from "nothing ever" matters: a scheduled
+        # run that finds the channel quiet must not be a red X in Actions, and
+        # an operator looking at an empty account deserves to know why.
+        quiet = bool((state.get("used") or [])) or bool(intake.tg_state(state)["seen"])
+        if quiet:
+            print("nothing new since the last run: the channel has been quiet, "
+                  "and everything already received has been published")
+            return 0
+        print("the channel has produced nothing yet. A bot receives new posts "
+              "only while it is being polled, so this is normal on a fresh "
+              "install - publish a post in the channel and the next run takes it.")
+        return 0
     try:
         slots = planner.plan(posts, state, config, days=args.days, start=args.start)
     except planner.PlanError as exc:

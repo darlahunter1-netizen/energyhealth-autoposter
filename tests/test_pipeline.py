@@ -1029,3 +1029,19 @@ def test_a_rendered_file_is_stored_once_under_media(tmp_path, monkeypatch):
     assert mapping[str(rendered)] == (
         "https://raw.githubusercontent.com/owner/name/media/"
         "media/2026-12-08/reel-3/reel.mp4")
+
+
+def test_a_quiet_channel_is_not_a_failed_run(tmp_path, monkeypatch):
+    """A scheduled job that finds nothing new must not be a red X forever."""
+    from rizhiykot_health import cli, planner
+
+    config = Config.from_env({}, workdir=tmp_path)
+    state = {"used": [2, 3], "planned": [], "tg": {"offset": 9, "pending": [], "seen": [2, 3]}}
+    planner.save_state(config.paths()["state"], state)
+
+    code = cli.cmd_plan(config, type("A", (), {"days": 1, "start": "2026-12-09"})())
+    assert code == 0
+
+    empty = Config.from_env({}, workdir=tmp_path / "fresh")
+    code = cli.cmd_plan(empty, type("A", (), {"days": 1, "start": "2026-12-09"})())
+    assert code == 0, "a fresh install is also not a failure"
