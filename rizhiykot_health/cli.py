@@ -19,7 +19,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import build, intake, media, planner, preflight, publish, telegram
+from . import intake, planner, telegram
 from .config import Config, ConfigError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +67,8 @@ def cmd_watch(config: Config, args) -> int:
 
 def cmd_preflight(config: Config, args) -> int:
     """Every key, checked by calling the service, not by reading a variable."""
+    from . import preflight
+
     checks, ready = preflight.run(config)
     for check in checks:
         print(check.line())
@@ -166,6 +168,8 @@ def cmd_plan(config: Config, args) -> int:
 
 
 def cmd_build(config: Config, args) -> int:
+    from . import build
+
     slots_path = config.paths()["content"] / "slots.json"
     if not slots_path.exists():
         print("nothing to build: no slots for today")
@@ -225,6 +229,8 @@ def cmd_publish(config: Config, args) -> int:
     * `--confirm PUBLISH` is the only thing that creates posts, and it checks
       the channel's real queue first, so a rerun cannot duplicate a slot.
     """
+    from . import media, publish
+
     queue_path = config.paths()["content"] / "queue.json"
     if not queue_path.exists():
         # Nothing was built today, which is the normal state of a channel that
@@ -355,6 +361,8 @@ def cmd_due(config: Config, args) -> int:
 
 def cmd_check(config: Config, args) -> int:
     """Every built file opens and is the size its format promises."""
+    from . import build
+
     media_root = config.paths()["media"]
     if not media_root.exists():
         print("no media yet")

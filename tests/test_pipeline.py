@@ -1187,3 +1187,32 @@ def test_one_wall_of_text_becomes_a_carousel():
     assert len(outline["slides"]) >= 1
     assert outline["title"]
     assert outline["closing"]
+
+
+def test_the_cheap_gate_needs_nothing_heavy(tmp_path, monkeypatch):
+    """`due` decides whether a run is worth starting, so it must start cheaply.
+
+    It ran on a bare runner before Pillow was installed and died with
+    ModuleNotFoundError - the tick then read that failure as "nothing to do"
+    and skipped the day. A missing image library must never be able to hide
+    work, so the command that answers the question imports no renderer.
+    """
+    import builtins
+    import subprocess
+    import sys
+
+    code = (
+        "import builtins\n"
+        "real = builtins.__import__\n"
+        "def fake(name, *a, **k):\n"
+        "    if name.split('.')[0] in ('PIL','numpy','faster_whisper',"
+        "'imageio_ffmpeg','av','transformers','torch'):\n"
+        "        raise ModuleNotFoundError(name)\n"
+        "    return real(name, *a, **k)\n"
+        "builtins.__import__ = fake\n"
+        "from rizhiykot_health import cli\n"
+        "assert hasattr(cli, 'cmd_due')\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       cwd=str(__import__("pathlib").Path(__file__).resolve().parents[1]))
+    assert r.returncode == 0, r.stderr[-600:]
