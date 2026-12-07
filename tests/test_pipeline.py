@@ -1107,3 +1107,12 @@ def test_yesterday_never_leaks_into_today(tmp_path, monkeypatch):
     assert not (content / "queue.json").exists()
     assert cli.cmd_build(config, type("A", (), {"no_drain": True, "model": None,
                                                 "allow_partial": False})()) == 0
+
+
+def test_a_story_never_ends_mid_sentence():
+    """A Story is read by strangers: a clipped sentence reads as a bug."""
+    from rizhiykot_health.build import _story_headline
+
+    got = _story_headline("A year ago, I would wake up feeling exhausted and couldn't get out of bed in the morning")
+    assert got.endswith((".", "...")), got
+    assert not got.endswith(("get", "and")), got

@@ -173,7 +173,7 @@ def build_story(config: Config, post_id: int, out_dir: Path,
     else:
         line = sentences[0].en
         at, kicker = duration * 0.65, "WATCH THE FULL REEL"
-    headline = " ".join(line.split()[:12])
+    headline = _story_headline(line)
 
     still = out_dir / "story.jpg"
     reel.cover(source, still, at=max(0.2, min(at, max(0.3, duration - 0.3))),
@@ -181,6 +181,23 @@ def build_story(config: Config, post_id: int, out_dir: Path,
     return Built(date=out_dir.parent.name, role="story", time=config.story_slots[0],
                  media=[still], caption=headline, source_id=post_id,
                  title=headline[:80])
+
+
+def _story_headline(line: str) -> str:
+    """One whole sentence for a Story, never a sentence cut mid-clause.
+
+    Twelve words used to be the limit, which turned a real testimonial into
+    "I would wake up feeling exhausted and couldn't get" - unreadable on a
+    Story that strangers flip past. A whole sentence or a clean ellipsis is
+    what a person would put there.
+    """
+    words = line.split()
+    if len(words) <= 12:
+        return line
+    first = line.split(". ")[0].rstrip(".")
+    if len(first.split()) <= 14:
+        return first + "."
+    return " ".join(words[:14]).rstrip(",;:") + "..."
 
 
 def _slide_alts(brand: dict, outline: dict, count: int) -> list[str]:
