@@ -248,3 +248,14 @@ def send(config: Config, payload: dict, dry_run: bool = True,
     created = buffer_cli._parse_json(out) or {}
     post_id = (created.get("id") if isinstance(created, dict) else "") or "?"
     return f"created: {role} at {payload['dueAt']} (id {post_id})"
+
+
+# The Buffer GraphQL result type is a union: `post` is only reachable through
+# an inline fragment, and asking for it directly fails validation. That cost a
+# manual repair of three live Stories, so the shape lives here now.
+CREATE_POST_MUTATION = """mutation($input: CreatePostInput!) {
+  createPost(input: $input) {
+    ... on PostActionSuccess { post { id dueAt status } }
+    ... on InvalidInputError { message }
+  }
+}"""
