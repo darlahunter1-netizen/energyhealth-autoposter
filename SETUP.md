@@ -35,6 +35,7 @@ Settings → Secrets and variables → Actions → **Secrets** → New repositor
 | `BUFFER_API_KEY` | ключ Buffer | Buffer → Settings → API → **новый** (прежний отозван) |
 | `BUFFER_ORG_ID` | организация Buffer | напечатает `preflight`; можно не задавать, если она одна |
 | `HEALTH_INSTAGRAM_CHANNEL_ID` | id аккаунта Instagram **внутри Buffer** | напечатает `preflight` в строке `instagram channel` |
+| `HEALTH_TICK_TOKEN` | необязательный: под каким токеном такт спрашивает у GitHub, не идёт ли уже другой такт (см. `HEALTH_MEDIA_TOKEN`; если не задан — берётся `GITHUB_TOKEN`) |
 | `HEALTH_MEDIA_TOKEN` | токен для ветки `media` | GitHub → Settings → Developer settings → Fine-grained token, доступ только к этому репозиторию, право **Contents: Read and write** |
 
 `HEALTH_MEDIA_TOKEN` нужен потому, что Instagram не принимает загрузку файла:
