@@ -1002,3 +1002,30 @@ def test_media_can_live_in_its_own_public_repository(monkeypatch):
 
     same = media.Repo.from_env({"GITHUB_REPOSITORY": "me/code", "HEALTH_MEDIA_TOKEN": "t"})
     assert same.repo == "me/code", "no override means media lives beside the code"
+
+
+def test_a_rendered_file_is_stored_once_under_media(tmp_path, monkeypatch):
+    """`media/<date>/post/file` became `media/media/<date>/post/file`.
+
+    The upload reported success, the URL was a 404, and Instagram would have
+    failed to download a file that clearly existed.
+    """
+    from rizhiykot_health import media
+
+    workdir = tmp_path
+    rendered = workdir / "media" / "2026-12-08" / "reel-3" / "reel.mp4"
+    rendered.parent.mkdir(parents=True)
+    rendered.write_bytes(b"x" * 5000)
+
+    uploaded: list[str] = []
+    monkeypatch.setattr(media, "ensure_branch", lambda repo: None)
+    monkeypatch.setattr(media, "upload",
+                        lambda repo, key, data, message="": uploaded.append(key))
+    repo = media.Repo("owner", "name", "token")
+
+    mapping = media.publish_files(repo, [rendered], workdir)
+    assert uploaded == ["media/2026-12-08/reel-3/reel.mp4"]
+    # the URL is <branch>/<path>, and the branch happens to be called "media"
+    assert mapping[str(rendered)] == (
+        "https://raw.githubusercontent.com/owner/name/media/"
+        "media/2026-12-08/reel-3/reel.mp4")

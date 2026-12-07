@@ -187,6 +187,12 @@ def publish_files(repo: Repo, paths: list[Path], workdir: Path,
             relative = path.resolve().relative_to(workdir.resolve())
         except ValueError:
             relative = Path("media") / path.name
+        # A rendered file is already `media/<date>/<post>/<file>`. It is stored
+        # at that exact path, not under `media/media/...`: the doubled folder
+        # made every URL a 404 while the upload itself reported success, which
+        # is the worst shape a bug can take - green logs, dead links.
+        if relative.parts and relative.parts[0] == "media":
+            relative = Path(*relative.parts[1:])
         target = Path("media") / relative
         key = target.as_posix().lstrip("./")
         upload(repo, key, path.read_bytes(), message=commit_note or f"media: {key}")
