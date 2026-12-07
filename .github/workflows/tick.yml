@@ -118,7 +118,10 @@ jobs:
           python -m rizhiykot_health.cli publish --upload --confirm PUBLISH
 
       - name: Keep the state
-        if: always()
+        # Only worth anything when this tick actually ran the pipeline: a
+        # no-op never checks out the repository, so there is nothing to commit
+        # and `git add` fails on a directory that is not there.
+        if: always() && steps.gate.outputs.needed == 'yes'
         run: |
           set -euo pipefail
           git config user.name "health-bot"
