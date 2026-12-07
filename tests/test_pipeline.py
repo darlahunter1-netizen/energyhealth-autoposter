@@ -1113,6 +1113,13 @@ def test_a_story_never_ends_mid_sentence():
     """A Story is read by strangers: a clipped sentence reads as a bug."""
     from rizhiykot_health.build import _story_headline
 
-    got = _story_headline("A year ago, I would wake up feeling exhausted and couldn't get out of bed in the morning")
-    assert got.endswith((".", "...")), got
-    assert not got.endswith(("get", "and")), got
+    line = ("A year ago, I would wake up feeling exhausted and couldn't get "
+            "out of bed in the morning.")
+    got = _story_headline(line)
+    assert got == line, got  # a whole sentence fits: keep all of it
+    long = ("I had been drinking three cups of coffee before noon for years, "
+            "and the headaches only stopped when a friend told me to try "
+            "warm water with lemon instead, which sounded silly until it worked")
+    cut = _story_headline(long)
+    assert len(cut) <= 104 and cut.endswith("..."), cut
+    assert not cut.endswith((" ,", " and...")), cut

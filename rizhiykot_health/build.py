@@ -183,21 +183,24 @@ def build_story(config: Config, post_id: int, out_dir: Path,
                  title=headline[:80])
 
 
-def _story_headline(line: str) -> str:
-    """One whole sentence for a Story, never a sentence cut mid-clause.
+def _story_headline(line: str, limit: int = 100) -> str:
+    """One whole sentence for a Story, never a clause cut in half.
 
-    Twelve words used to be the limit, which turned a real testimonial into
-    "I would wake up feeling exhausted and couldn't get" - unreadable on a
-    Story that strangers flip past. A whole sentence or a clean ellipsis is
-    what a person would put there.
+    The old rule kept twelve words and dropped the rest, so a real testimonial
+    read "I would wake up feeling exhausted and couldn't get" - which looks
+    like a bug on a Story that strangers flip past. A whole sentence, or a
+    clean break with an ellipsis, is what a person would put there.
     """
-    words = line.split()
-    if len(words) <= 12:
-        return line
-    first = line.split(". ")[0].rstrip(".")
-    if len(first.split()) <= 14:
-        return first + "."
-    return " ".join(words[:14]).rstrip(",;:") + "..."
+    sentence = line.split(". ")[0].rstrip(".")
+    if len(sentence) <= limit:
+        return sentence + "."
+    # Too long for the cover: break at a comma if that leaves a full thought,
+    # otherwise at the last whole word that fits.
+    head = sentence.split(",")[0].strip()
+    if 20 <= len(head) <= limit:
+        return head + "."
+    cut = sentence[:limit].rsplit(" ", 1)[0].rstrip(",;:")
+    return cut + "..."
 
 
 def _slide_alts(brand: dict, outline: dict, count: int) -> list[str]:
