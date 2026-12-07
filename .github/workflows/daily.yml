@@ -81,13 +81,22 @@ jobs:
           key: health-models-whisper-small-marian-v1
 
       - name: Install
+        # torch comes from the CPU index, in its own call: the default wheel is
+        # several gigabytes of CUDA that never runs here. Passing
+        # `--index-url` inside one quoted requirement makes pip read the whole
+        # string as a package name - which is exactly how the first run failed.
         run: |
+          set -euo pipefail
           python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install --quiet \
             pillow imageio-ffmpeg numpy \
-            faster-whisper "av>=12" \
-            "torch --index-url https://download.pytorch.org/whl/cpu" \
-            transformers sentencepiece
+            "faster-whisper>=1.1" "av>=12" \
+            "transformers>=4.40" sentencepiece
+          python - <<'PY'
+          import torch, transformers, numpy, PIL, imageio_ffmpeg
+          print("torch", torch.__version__, "| transformers", transformers.__version__)
+          PY
 
       - name: Install the Buffer CLI
         run: |
@@ -155,8 +164,16 @@ jobs:
       - name: Keep the state
         # Always: a run that failed halfway must still remember which posts it
         # has already seen, or the next run re-downloads and re-plans them.
+        #
+        # On the very first run there is no state file yet - the step must not
+        # fail over that, or the job is red for a reason that is not a problem.
         if: always()
         run: |
+          set -euo pipefail
+          if [ ! -f .health-state.json ]; then
+            echo "no state file yet - nothing to keep"
+            exit 0
+          fi
           git config user.name "health-bot"
           git config user.email "bot@users.noreply.github.com"
           git add -f .health-state.json
