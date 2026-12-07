@@ -169,6 +169,24 @@ _FRAGMENT_OPENERS = (
 )
 
 
+def _sameness(line: str) -> str:
+    """A line reduced to what it says, for spotting a repeat.
+
+    The translator renders the same Russian sentence two ways across runs
+    ("so much pleasure" / "such pleasure"), so comparing characters misses a
+    duplicate that a reader sees instantly. Function words are dropped and the
+    rest is cut to stems, which is enough to tell "the same sentence again"
+    from "a different sentence about the same massage".
+    """
+    words = re.findall(r"[a-z']+", line.lower())
+    stop = {"a", "an", "the", "so", "such", "much", "very", "that", "this",
+            "of", "and", "but", "i", "it", "was", "were", "is", "to", "in",
+            "me", "my", "we", "our", "here", "there", "kind", "like", "get",
+            "got", "had", "have", "been", "im", "ive", "dont", "didnt", "not"}
+    stems = [w[:5] for w in words if w not in stop]
+    return " ".join(stems[:8])
+
+
 def _standalone_sentence(line: str, min_words: int = 5) -> bool:
     """Could this line stand alone on a Story without looking broken?
 
@@ -300,6 +318,20 @@ def build_story(config: Config, post_id: int, out_dir: Path,
                 "thank you", "thanks", "thank you very much", "i thank you",
                 "thank you so much", "bye", "goodbye"):
             index = max(0, index - 1)
+    # A repeat is a repeat even when the translator worded it differently: the
+    # same Russian sentence came back as "so much pleasure" and as "such
+    # pleasure", and the two Stories looked like one Story posted twice. The
+    # comparison is by what the line says, not by how it is spelled.
+    if variant and _sameness(pick(index)) == _sameness(pick(0)):
+        spare = next((i for i in range(count)
+                      if _sameness(pick(i)) != _sameness(pick(0))
+                      and substance(candidates[i])[0:2] == (False, False)),
+                     None)
+        if spare is None:
+            spare = next((i for i in range(count)
+                          if _sameness(pick(i)) != _sameness(pick(0))), None)
+        if spare is not None:
+            index = spare
     if variant and pick(index) == pick(0):
         # A spare must be a sentence with substance, not just a different one:
         # taking the first unused line here is what put "Thank you." under
@@ -316,9 +348,11 @@ def build_story(config: Config, post_id: int, out_dir: Path,
     # best remaining line.
     if variant == 2:
         taken = {pick(0), pick(1)}
+        told = {_sameness(pick(0)), _sameness(pick(1))}
         better = next((i for i in range(count)
                        if substance(candidates[i])[0:2] == (False, False)
-                       and pick(i) not in taken), None)
+                       and pick(i) not in taken
+                       and _sameness(pick(i)) not in told), None)
         if better is None:
             better = next((i for i in range(count) if pick(i) not in taken), None)
         if better is not None:

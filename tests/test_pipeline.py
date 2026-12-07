@@ -1482,3 +1482,20 @@ def test_a_story_never_opens_with_a_lowercase_letter():
     from rizhiykot_health.build import _story_headline
 
     assert _story_headline("which I didn't even get.") == "Which I didn't even get."
+
+
+def test_three_stories_of_a_day_never_say_the_same_thing_twice():
+    """The translator words one Russian sentence two ways; a reader sees a repeat.
+
+    "so much pleasure" and "such pleasure" are the same line to anyone
+    flipping through three Stories, so sameness is compared by meaning.
+    """
+    from rizhiykot_health.build import _sameness
+
+    a = ("Here, I experienced so much pleasure, so much relaxation, and a kind "
+         "of tranquility that we so often lack in life.")
+    b = ("Here, I experienced such pleasure, such relaxation, and a kind of "
+         "tranquility that we so often lack in life.")
+    c = "I always get very nervous here about different massages."
+    assert _sameness(a) == _sameness(b)
+    assert _sameness(a) != _sameness(c)
