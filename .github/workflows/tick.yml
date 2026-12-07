@@ -17,6 +17,9 @@ permissions:
 
 concurrency:
   group: health-tick
+  # A tick that found work builds a full day and takes about twenty minutes;
+  # the next tick arrives long before that. Cancelling the one that is really
+  # building means nothing is ever published.
   cancel-in-progress: false
 
 env:
@@ -44,6 +47,22 @@ jobs:
       # knocks every twelve minutes; at eighty-odd full jobs a day the
       # repository's runners were saturated, and a tick that should have
       # published at nine sat queued for forty minutes.
+      - name: Wait for a running tick to finish
+        # GitHub queues runs on the same group instead of cancelling them, so a
+        # long build would leave the next quiet tick sitting behind it for
+        # twenty minutes. Waiting here keeps the queue short instead.
+        env:
+          GH_TOKEN: ${{ secrets.HEALTH_TICK_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          for _ in $(seq 1 90); do
+            busy=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/tick.yml/runs?per_page=10" \
+              | python3 -c 'import json,os,sys; me=os.environ["GITHUB_RUN_ID"]; print(len([r for r in json.load(sys.stdin)["workflow_runs"] if r["status"] in ("in_progress","queued") and str(r["id"]) != me]))' 2>/dev/null)
+            [ "${busy:-0}" = "0" ] && break
+            sleep 20
+          done
+
       - name: Is there anything to do?
         id: gate
         env:
