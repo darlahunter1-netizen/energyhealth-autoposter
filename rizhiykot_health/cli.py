@@ -155,6 +155,7 @@ def cmd_plan(config: Config, args) -> int:
             (config.paths()["content"] / name).unlink(missing_ok=True)
         print(f"nothing to plan today: {exc}")
         return 0
+    slots = _add_topic_if_no_carousel(config, state, slots)
     state["planned"] = [slot.source_id for slot in slots]
     planner.save_state(state_path, state)
     out = config.paths()["content"] / "slots.json"
@@ -165,6 +166,42 @@ def cmd_plan(config: Config, args) -> int:
         print(f"  {slot.date} {slot.time} {slot.role:9} <- message {slot.source_id}")
     print(f"{len(slots)} slots written to {out.relative_to(config.workdir)}")
     return 0
+
+
+def _add_topic_if_no_carousel(config: Config, state: dict, slots: list) -> list:
+    """The evening post does not go missing when the channel has no text.
+
+    A testimonial channel posts video; text comes in bursts and then stops for
+    weeks. A day is a Reel at noon and a carousel at seven, so without this the
+    account fell silent every evening the channel had nothing to say. The
+    topics file is written by the owner and used only when the channel itself
+    gave nothing - the channel always wins when it speaks.
+    """
+    from . import drive as drive_module
+
+    if not slots or any(slot.role == "carousel" for slot in slots):
+        return slots
+    path = config.workdir / drive_module.TOPICS_FILE
+    topic = drive_module.take_topic(path, state)
+    if topic is None:
+        return slots
+    message_id = drive_module.id_for("topic:" + str(topic.get("id") or topic["title"]))
+    entry = {"message_id": message_id, "date": "0",
+             "text": drive_module.topic_text(topic), "file_id": "",
+             "local_video": False, "duration": 0.0, "thread_id": 0,
+             "attempts": 0, "last_error": ""}
+    tg = intake.tg_state(state)
+    tg["pending"] = [item for item in tg["pending"]
+                     if item["message_id"] != message_id] + [entry]
+    drive_module.mark_topic(state, topic, len(drive_module.topics(path)))
+    day = slots[0].date
+    from .planner import Slot
+
+    slots = slots + [Slot(day, config.carousel_slot, "carousel", message_id,
+                          title=topic["title"])]
+    print(f"  evening: the channel had no text, so the carousel comes from "
+          f"topics.json ({topic.get('id')})")
+    return slots
 
 
 def cmd_build(config: Config, args) -> int:

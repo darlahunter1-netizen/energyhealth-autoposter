@@ -1,0 +1,123 @@
+{
+  "_readme": [
+    "Темы для каруселей, когда в канале нет свежего текста.",
+    "Порядок в списке — это порядок выхода: бот берёт следующую неиспользованную",
+    "тему по кругу, поэтому сон → энергия → питание → движение чередуются.",
+    "Чтобы поменять текст — правьте как обычный текст, ничего больше не нужно.",
+    "Поле 'kicker' — маленькая надпись над заголовком, 'closing' — призыв на последнем слайде."
+  ],
+  "topics": [
+    {
+      "id": "sleep-debt",
+      "theme": "sleep",
+      "title": "Why You Wake Up Tired Even After Eight Hours",
+      "kicker": "SLEEP",
+      "slides": [
+        {"title": "It is not the hours", "lines": ["Eight hours in bed is not eight hours of sleep.", "Waking up tired is a sign of broken sleep, not short sleep."]},
+        {"title": "The room is too warm", "lines": ["Your body has to cool down to fall into deep sleep.", "A bedroom above 21°C keeps you in light sleep all night."]},
+        {"title": "The last hour of screen", "lines": ["Bright light tells your brain the day is not over.", "The body delays melatonin by up to ninety minutes."]},
+        {"title": "Same time, every day", "lines": ["A steady wake-up time sets the whole rhythm.", "One late weekend morning can shift it for three days."]},
+        {"title": "Coffee after lunch", "lines": ["Caffeine is still half in your blood six hours later.", "The afternoon cup is what keeps you from deep sleep at night."]}
+      ],
+      "closing": "Start with one change this week. Not five."
+    },
+    {
+      "id": "afternoon-crash",
+      "theme": "energy",
+      "title": "The 3pm Crash Has a Reason",
+      "kicker": "ENERGY",
+      "slides": [
+        {"title": "It is not willpower", "lines": ["The afternoon dip is a real shift in your body clock.", "Fighting it with more coffee only pushes it later."]},
+        {"title": "The lunch that flattens you", "lines": ["A heavy, fast lunch sends blood to digestion instead of your head.", "You feel heavy an hour later, not immediately."]},
+        {"title": "Ten minutes outside", "lines": ["Daylight is the strongest signal your body clock has.", "Ten minutes at midday lifts the whole afternoon."]},
+        {"title": "Water before coffee", "lines": ["Mild dehydration feels exactly like tiredness.", "A glass of water first is often the whole fix."]},
+        {"title": "Move before you rest", "lines": ["Five minutes of walking beats twenty minutes of scrolling.", "Movement moves blood; rest on a screen does not."]}
+      ],
+      "closing": "Pick one and try it tomorrow afternoon."
+    },
+    {
+      "id": "walking",
+      "theme": "movement",
+      "title": "What Twenty Minutes of Walking Does",
+      "kicker": "MOVEMENT",
+      "slides": [
+        {"title": "Blood, not sweat", "lines": ["Walking moves blood without the recovery cost of a workout.", "That is why it works when you are already tired."]},
+        {"title": "After a meal", "lines": ["A short walk after eating lowers the sugar spike.", "The same walk before eating does almost nothing."]},
+        {"title": "Outside beats inside", "lines": ["Outdoors adds daylight, and daylight sets your rhythm.", "A treadmill misses half of the effect."]},
+        {"title": "Twenty is enough", "lines": ["The benefit is not linear: twenty minutes gets most of it.", "Sixty minutes is not three times better for a tired person."]},
+        {"title": "Same route, same time", "lines": ["A habit needs no decision.", "A decision costs the energy you were trying to save."]}
+      ],
+      "closing": "One walk tomorrow. Same time as today's walk."
+    },
+    {
+      "id": "breakfast",
+      "theme": "nutrition",
+      "title": "Breakfast That Holds Until Lunch",
+      "kicker": "NUTRITION",
+      "slides": [
+        {"title": "Sugar is the early exit", "lines": ["A sweet breakfast peaks in twenty minutes and falls fast.", "The fall is what makes you hungry at ten."]},
+        {"title": "Add protein", "lines": ["Two eggs or a spoon of cottage cheese change the curve.", "Protein slows the whole meal down."]},
+        {"title": "Not coffee on an empty stomach", "lines": ["Coffee first thing on an empty stomach can leave you shaky.", "Eat something small before it, or after it."]},
+        {"title": "Slow carbs", "lines": ["Oats, buckwheat, whole bread release their sugar slowly.", "You stay level instead of swinging between peaks."]},
+        {"title": "You are not hungry at nine", "lines": ["Skipping breakfast is not a failure, if lunch is calm.", "What matters is the shape of the whole day, not one meal."]}
+      ],
+      "closing": "Change breakfast for a week and watch your ten o'clock."
+    },
+    {
+      "id": "evening-light",
+      "theme": "sleep",
+      "title": "The Switch That Fakes Morning",
+      "kicker": "SLEEP",
+      "slides": [
+        {"title": "Your brain counts light", "lines": ["The body decides when to sleep by the light it sees.", "A bright room at eleven says noon."]},
+        {"title": "The ceiling light", "lines": ["Overhead light at eye level is the worst of the switch.", "One lamp lower than your face is gentler."]},
+        {"title": "Warm, not white", "lines": ["White and blue light keep you alert.", "Warm light lets the evening arrive."]},
+        {"title": "The scroll in bed", "lines": ["The screen is close and bright, at arm's length from your eyes.", "Dim it, or leave it in another room for twenty minutes."]},
+        {"title": "Dark is a signal too", "lines": ["A dark room deepens sleep in the second half of the night.", "Blackout curtains are not a detail."]}
+      ],
+      "closing": "Tonight, one lamp instead of the ceiling light."
+    },
+    {
+      "id": "stress-cortisol",
+      "theme": "energy",
+      "title": "Why You Are Tired and Wired",
+      "kicker": "ENERGY",
+      "slides": [
+        {"title": "Tired is not empty", "lines": ["Feeling exhausted but unable to rest is a stress pattern.", "The body is on alert, not out of fuel."]},
+        {"title": "The short exhale", "lines": ["Breathing out longer than you breathe in lowers the alarm.", "Four seconds in, six seconds out, for two minutes."]},
+        {"title": "Eat something, slowly", "lines": ["Skipping meals under stress keeps the alarm on.", "Regular food is a signal that the emergency is over."]},
+        {"title": "Move, do not lie down", "lines": ["A tired body that cannot relax often needs movement first.", "Ten minutes of walking can settle what rest cannot."]},
+        {"title": "The evening is not the day", "lines": ["Work that follows you onto the sofa keeps the alarm on.", "One clear end to the day is what lets the body switch."]}
+      ],
+      "closing": "Try the long exhale where you are, right now."
+    },
+    {
+      "id": "hydration",
+      "theme": "nutrition",
+      "title": "The Cheapest Energy You Are Missing",
+      "kicker": "NUTRITION",
+      "slides": [
+        {"title": "Two percent is enough", "lines": ["Losing two percent of your water shows up as fatigue.", "You do not feel thirsty at that point yet."]},
+        {"title": "Coffee counts, partly", "lines": ["Coffee is water with a mild diuretic in it.", "It is not the cause of the tiredness that follows."]},
+        {"title": "On the desk, not in the kitchen", "lines": ["You drink what is within reach.", "A bottle on the desk beats a whole kitchen behind you."]},
+        {"title": "Food holds water too", "lines": ["Vegetables and fruit hold water and release it slowly.", "Water alone leaves you running to the bathroom instead."]},
+        {"title": "Colour is a measure", "lines": ["Pale yellow means you are fine.", "Dark means you are behind before you feel it."]}
+      ],
+      "closing": "Put a glass of water where you will look at it."
+    },
+    {
+      "id": "steps",
+      "theme": "movement",
+      "title": "Ten Thousand Steps Is a Made-Up Number",
+      "kicker": "MOVEMENT",
+      "slides": [
+        {"title": "The number has a history", "lines": ["Ten thousand came from a 1960s pedometer advert.", "It was never a health target."]},
+        {"title": "Most of the gain is early", "lines": ["Moving from two thousand to five thousand changes the most.", "The curve flattens long before ten."]},
+        {"title": "Steps with a purpose", "lines": ["Walking to a shop or a bus counts more than pacing.", "The body responds to the effort, not the count."]},
+        {"title": "Split it", "lines": ["Three walks of ten minutes are not worse than one of thirty.", "They are often easier to keep."]},
+        {"title": "The chair is the problem", "lines": ["One long sit is worse than the same minutes split.", "Stand up once an hour, whatever the count says."]}
+      ],
+      "closing": "Half of what you usually do, done reliably."
+    }
+  ]
+}

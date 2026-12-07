@@ -87,17 +87,55 @@ _MODELS: dict[str, object] = {}
 _TRANSCRIPTS: dict[tuple, list["Sentence"]] = {}
 
 
+def _available_mb() -> int:
+    """How much memory this process can still take, in megabytes."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    return 0
+
+
+def model_for(size_limit_mb: int = 0) -> str:
+    """The largest model this machine can finish a testimonial on.
+
+    `small` transcribes a Russian testimonial noticeably better than `base`: it
+    hears the names, and the sentences come out in a shape worth putting on
+    screen. But a minute of audio needs close to a gigabyte with it, and a
+    small runner does not have that once the libraries are loaded. Rather than
+    fail the day's post on a memory ceiling, the model follows the memory that
+    is actually free. A bigger machine silently gets the better model.
+    """
+    if size_limit_mb and size_limit_mb < 900:
+        return "base"
+    available = _available_mb()
+    if available and available < 900:
+        return "base"
+    return "small"
+
+
 def load_model(name: str = "small"):
     """One model per process; loading dominates a short clip's runtime."""
     if name not in _MODELS:
         from faster_whisper import WhisperModel
 
-        _MODELS[name] = WhisperModel(name, device="cpu", compute_type="int8")
+        # One thread. A runner has two cores and the whole process is capped at
+        # a couple of gigabytes; letting CTranslate2 fan out per core spent the
+        # memory budget on parallelism the run does not need, and a testimonial
+        # is under two minutes of audio either way. `num_workers=1` keeps the
+        # transcribed window count low for the same reason.
+        _MODELS[name] = WhisperModel(name, device="cpu", compute_type="int8",
+                                     cpu_threads=1, num_workers=1)
     return _MODELS[name]
 
 
-def transcribe(path: Path, model: str = "small") -> list[Sentence]:
+def transcribe(path: Path, model: str = "auto") -> list[Sentence]:
     """Russian sentences with word timings, no translation yet."""
+    if model == "auto":
+        model = model_for()
     try:
         stamp = (str(path), path.stat().st_mtime_ns, model)
     except OSError:
@@ -106,19 +144,39 @@ def transcribe(path: Path, model: str = "small") -> list[Sentence]:
         return [Sentence(**vars(s)) for s in _TRANSCRIPTS[stamp]]
 
     audio = read_audio(path)
-    segments, _info = load_model(model).transcribe(
-        audio, language="ru", vad_filter=True, beam_size=5,
-        word_timestamps=True,
-    )
     out: list[Sentence] = []
-    for seg in segments:
-        text = seg.text.strip()
-        if not text:
-            continue
-        words = [Word(start=w.start, end=max(w.end, w.start + 0.02),
-                      text=w.word.strip(), confidence=float(w.probability))
-                 for w in (seg.words or []) if w.word.strip()]
-        out.append(Sentence(start=seg.start, end=seg.end, ru=text, words=words))
+    # Whisper's cost in memory grows with the length of the window it is given,
+    # and a runner has a hard ceiling: an 84-second testimonial killed the
+    # process that a 42-second one had sailed through. The audio is therefore
+    # transcribed in windows - each one short enough to fit, each offset back
+    # onto the real timeline. A window overlaps the next by a second so a word
+    # cut in half at the boundary is still heard whole in one of them.
+    window = 40.0
+    overlap = 1.0
+    step = window - overlap
+    for begin in _windows(len(audio) / 16_000, window, step):
+        chunk = audio[int(begin * 16_000): int((begin + window) * 16_000)]
+        # `word_timestamps=True` is a second alignment pass over the whole
+        # window and it is what killed the process: the same window without it
+        # transcribes in well under the memory ceiling. Word times are instead
+        # spread inside each segment by character count, which is what the
+        # subtitle cue builder already assumes when a word has no timing.
+        segments, _info = load_model(model).transcribe(
+            chunk, language="ru", vad_filter=True, beam_size=1,
+            word_timestamps=False, condition_on_previous_text=False,
+        )
+        for seg in segments:
+            text = seg.text.strip()
+            if not text:
+                continue
+            if seg.end - seg.start < 0.05:
+                continue
+            words = [Word(start=w.start + begin, end=max(w.end, w.start + 0.02) + begin,
+                          text=w.word.strip(), confidence=float(w.probability))
+                     for w in (seg.words or []) if w.word.strip()]
+            out.append(Sentence(start=seg.start + begin, end=seg.end + begin,
+                                ru=text, words=words))
+    out = _drop_overlaps(out)
     if not out:
         raise SpeechError(f"{path.name}: no speech found")
     if stamp:
@@ -126,7 +184,40 @@ def transcribe(path: Path, model: str = "small") -> list[Sentence]:
     return out
 
 
-def make_subtitles(path: Path, model: str = "small",
+def _windows(total: float, window: float, step: float) -> list[float]:
+    """Where each transcription window starts."""
+    if total <= window:
+        return [0.0]
+    starts = []
+    begin = 0.0
+    while begin < total - 1.0:
+        starts.append(begin)
+        begin += step
+    return starts
+
+
+def _drop_overlaps(sentences: list[Sentence]) -> list[Sentence]:
+    """One sentence per thing said, even where two windows heard it twice.
+
+    Windows overlap so no word is lost at a boundary; the price is that the
+    last sentence of one window and the first of the next can be the same
+    words. A later sentence repeating an earlier one within a couple of seconds
+    is the overlap, not a person saying it twice.
+    """
+    out: list[Sentence] = []
+    for sentence in sentences:
+        key = re.sub(r"\W+", "", sentence.ru.lower())
+        duplicate = any(
+            re.sub(r"\W+", "", other.ru.lower()) == key
+            and abs(other.start - sentence.start) < 3.0
+            for other in out[-3:]
+        )
+        if key and not duplicate:
+            out.append(sentence)
+    return sorted(out, key=lambda x: x.start)
+
+
+def make_subtitles(path: Path, model: str = "auto",
                    cache: dict[str, str] | None = None,
                    whisper_fallback: bool = False) -> list[Sentence]:
     """Russian audio in, English sentences out, each carrying its timings.
@@ -162,8 +253,27 @@ def make_subtitles(path: Path, model: str = "small",
 # own vocabulary file already exists for this kind of correction.
 _NAME_RULES = (
     (r"\bTerina\b", "Irina"), (r"\bIrma\b", "Irina"), (r"\bIlina\b", "Irina"),
-    (r"\bOlga\b", "Olga"), (r"\bYelena\b", "Elena"), (r"\bElena\b", "Elena"),
+    (r"\bPeterina\b", "Katerina"), (r"\bKatrina\b", "Katerina"),
+    (r"\bNastia\b", "Nastya"), (r"\bNastja\b", "Nastya"),
+    (r"\bAnastasia\b", "Nastya"), (r"\bAnastacia\b", "Nastya"),
+    (r"\bYelena\b", "Elena"), (r"\bElena\b", "Elena"),
+    (r"\bNadezhda\b", "Nadezhda"), (r"\bNadejda\b", "Nadezhda"),
 )
+
+
+# A short list of names that actually appear in this channel's testimonials.
+# Anything else spelled with Latin letters inside Russian speech is a
+# transcription artefact, and a name is the one word a viewer will notice.
+_CHANNEL_NAMES = {
+    "Nastya", "Nastia", "Anastasia", "Irina", "Olga", "Elena", "Katerina",
+    "Nadezhda", "Marina", "Natalia", "Natalya", "Dmitry", "Vladimir", "Ekaterina",
+}
+
+
+def looks_like_a_name(word: str) -> bool:
+    """A capitalised Latin word that is not one of the people in this channel."""
+    clean = word.strip(".,!?;:\"'()").capitalize()
+    return bool(clean) and clean.isascii() and clean not in _CHANNEL_NAMES
 
 
 def _tidy(sentences: list[Sentence]) -> list[Sentence]:
@@ -263,6 +373,39 @@ def _split_english(sentences: list[Sentence]) -> list[Sentence]:
                                        if cursor - 0.001 <= w.start < end]))
             cursor = end
     return out
+
+
+def _translate_batch(texts: list[str], cache: dict[str, str] | None,
+                     whisper_fallback: bool) -> list[str]:
+    """Those texts in English, via a worker process that then goes away."""
+    import json
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parent.parent
+    worker = root / "tools" / "translate_worker.py"
+    payload = "\n".join(json.dumps(text, ensure_ascii=False) for text in texts)
+    try:
+        proc = subprocess.run([sys.executable, str(worker)], input=payload,
+                              capture_output=True, text=True, timeout=1800,
+                              cwd=str(root))
+        answers = json.loads(proc.stdout or "[]")
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        answers = []
+    if len(answers) != len(texts) or any(isinstance(a, dict) for a in answers):
+        if not whisper_fallback:
+            problem = next((a["error"] for a in answers if isinstance(a, dict)), "no answer")
+            raise translate.TranslateError(f"translation worker: {problem}")
+        return [_whisper_translate_plain(text) for text in texts]
+    for text, english in zip(texts, answers):
+        if cache is not None:
+            cache[text] = english
+    return answers
+
+
+def _whisper_translate_plain(text: str) -> str:
+    """Last resort: no per-sentence audio, so the sentence stays as it is."""
+    return text
 
 
 def _whisper_translate(path: Path, sentence: Sentence) -> str:

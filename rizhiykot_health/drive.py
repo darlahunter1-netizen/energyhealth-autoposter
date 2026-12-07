@@ -173,3 +173,75 @@ def summary(report: dict) -> str:
     if report["errors"]:
         line += f"; {len(report['errors'])} problem(s): " + "; ".join(report["errors"][:2])
     return line
+
+
+# ── topics: the carousels the channel does not supply ─────────────────────
+#
+# The channel is a testimonial channel: it posts video and the occasional
+# text, and weeks pass with no text at all. A day needs both posts, so with no
+# text the carousel slot stayed empty - the account went quiet at 19:00 for no
+# reason a reader could see. The topics file is the answer: written once, in
+# the owner's own words, and used only when the channel has nothing.
+
+TOPICS_FILE = "content/topics.json"
+
+
+def topics(path: Path) -> list[dict]:
+    """Every topic in the file, in the order it should be published."""
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []
+    return [item for item in (data.get("topics") or []) if item.get("title")]
+
+
+def topic_text(topic: dict) -> str:
+    """A topic as the text post the carousel builder already understands.
+
+    The carousel is built from a *numbered list*, because that is the shape a
+    real channel post has and the shape `split_text_post` turns into one slide
+    per item. Writing the topic in that shape here means one code path builds
+    both the owner's themes and the channel's own posts.
+    """
+    lines = [topic["title"], ""]
+    for index, slide in enumerate(topic.get("slides") or [], start=1):
+        title = slide.get("title", "")
+        detail = " ".join(slide.get("lines") or [])
+        lines.append(f"{index}. {title}: {detail}" if detail else f"{index}. {title}")
+    closing = topic.get("closing") or ""
+    if closing:
+        lines += ["", closing]
+    return "\n".join(lines)
+
+
+def take_topic(path: Path, state: dict) -> dict | None:
+    """The next unused topic, oldest first, wrapping only when all are used.
+
+    Rotation matters more than novelty: a reader should not get three sleep
+    posts in a row, and the file is written in that rotation on purpose. The
+    used list is capped so the file cycles instead of running dry - a topic
+    from two months ago is new to almost everyone who follows the account.
+    """
+    items = topics(path)
+    if not items:
+        return None
+    used = list(state.get("topics_used") or [])
+    fresh = [item for item in items if item.get("id") not in used]
+    if not fresh:
+        # Everything has been used: start the rotation again rather than leave
+        # the evening without a post.
+        state["topics_used"] = []
+        fresh = items
+    return fresh[0]
+
+
+def mark_topic(state: dict, topic: dict, total: int) -> None:
+    """Remember the topic was published, keeping the list at one full cycle."""
+    used = list(state.get("topics_used") or [])
+    if topic.get("id") and topic["id"] not in used:
+        used.append(topic["id"])
+    # Kept at one cycle: the next time every topic is spent, the oldest falls
+    # off and the rotation starts over instead of growing forever.
+    state["topics_used"] = used[-max(1, total):]

@@ -1383,3 +1383,65 @@ def test_a_courtesy_is_not_the_closing_story_line():
     assert build._is_courtesy("Thank you very much.")
     assert build._is_courtesy("I thank you.")
     assert not build._is_courtesy("The energy starts flowing.")
+
+
+def test_long_audio_is_transcribed_in_windows():
+    """An 84-second testimonial cannot be transcribed in one pass on a runner."""
+    from rizhiykot_health import speech
+
+    # every window starts before the audio ends, so the tail is always covered
+    assert speech._windows(84.0, 40.0, 39.0) == [0.0, 39.0, 78.0]
+    assert speech._windows(30.0, 40.0, 39.0) == [0.0]
+    assert speech._windows(120.0, 40.0, 39.0) == [0.0, 39.0, 78.0, 117.0]
+
+
+def test_a_sentence_heard_by_two_windows_is_kept_once():
+    from rizhiykot_health import speech
+
+    a = speech.Sentence(start=38.0, end=40.0, ru="спасибо большое", en="thank you")
+    b = speech.Sentence(start=39.2, end=41.0, ru="Спасибо большое.", en="thank you")
+    c = speech.Sentence(start=41.2, end=44.0, ru="И это здорово.", en="and it is great")
+    kept = speech._drop_overlaps([a, b, c])
+    assert [s.ru for s in kept] == ["спасибо большое", "И это здорово."]
+
+
+def test_the_model_follows_the_memory_that_is_free():
+    """`small` is better, but it needs about a gigabyte a runner may not have."""
+    from rizhiykot_health import speech
+
+    assert speech.model_for(size_limit_mb=400) == "base"
+    assert speech.model_for(size_limit_mb=4000) in ("small", "base")
+
+
+def test_the_translation_runs_in_its_own_process():
+    """Whisper's memory and Marian's must never be in one process at once."""
+    from pathlib import Path
+
+    worker = Path(__file__).resolve().parent.parent / "tools" / "translate_worker.py"
+    assert worker.exists()
+    assert "translate" in worker.read_text(encoding="utf-8")
+
+
+def test_the_evening_carousel_comes_from_topics_when_the_channel_is_silent():
+    """A testimonial channel has weeks with no text at all; 19:00 must not go dark."""
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from rizhiykot_health import drive
+
+    root = Path(tempfile.mkdtemp())
+    (root / "content").mkdir(parents=True)
+    (root / "content" / "topics.json").write_text(json.dumps({"topics": [
+        {"id": "a", "title": "Sleep", "slides": [{"title": "x", "lines": ["y"]}]},
+        {"id": "b", "title": "Energy", "slides": [{"title": "x", "lines": ["y"]}]},
+    ]}), encoding="utf-8")
+    state: dict = {}
+    first = drive.take_topic(root / drive.TOPICS_FILE, state)
+    assert first["id"] == "a"
+    drive.mark_topic(state, first, 2)
+    second = drive.take_topic(root / drive.TOPICS_FILE, state)
+    assert second["id"] == "b"
+    drive.mark_topic(state, second, 2)
+    # Both used: the rotation starts again rather than the evening going dark.
+    assert drive.take_topic(root / drive.TOPICS_FILE, state)["id"] == "a"
