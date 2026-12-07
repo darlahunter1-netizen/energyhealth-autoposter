@@ -19,6 +19,7 @@ few minutes and does not depend on any model being available.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -149,6 +150,69 @@ def build_carousel(config: Config, post_id: int, out_dir: Path,
                  title=outline["title"], alt=_slide_alts(brand, outline, len(paths)))
 
 
+# A Story carries one line, and that line has to be something a person would
+# say out loud on its own. Whisper cuts audio where the speaker pauses, and a
+# pause falls just as often in the middle of a thought: the same testimonial
+# produced "On the one hand." and "which I didn't even expect, and I enjoyed
+# it so much...". Both are real fragments of speech and both look like a bug
+# under a photo, so the fragments are filtered by what they say, not by length.
+_DANGLING_ENDS = ("and", "but", "or", "that", "which", "from", "of", "to",
+                  "the", "a", "an", "with", "for", "because", "if", "when")
+# A line that opens with one of these was cut out of the middle of a longer
+# sentence: the words only mean something next to the clause they lost. The
+# multi-word ones are listed first because "on the one hand" is caught by its
+# own phrase, not by "on".
+_FRAGMENT_OPENERS = (
+    "on the one hand", "on the other hand", "on the other", "but here",
+    "and today", "and so", "and yet", "but then",
+    "and", "but", "or", "so", "which", "that", "because", "although", "while",
+)
+
+
+def _standalone_sentence(line: str, min_words: int = 5) -> bool:
+    """Could this line stand alone on a Story without looking broken?
+
+    Whisper cuts audio where the speaker pauses, and a pause falls as often in
+    the middle of a thought as at its end. The clip this rule was written for
+    produced "On the one hand." and "Which I didn't even get." - both real
+    fragments of speech, both looking like a bug under a photograph.
+
+    Three tests, each earned by a Story that shipped badly:
+
+    * it opens like a sentence and ends like one - fragments do neither;
+    * it does not open with a linker ("And ...", "On the one hand, ..."), which
+      means the line lost the clause it belonged to;
+    * it does not end on a word that promises more ("...that from a").
+    """
+    text = line.strip()
+    if not text or not text[:1].isupper() or not text.endswith((".", "!", "?")):
+        return False
+    words = text.rstrip(".!?").split()
+    if len(words) < min_words:
+        return False
+    if words[-1].lower().strip(".,;:!?") in _DANGLING_ENDS:
+        return False
+    # "On the one hand," and "On the one hand " are the same phrase; a comma
+    # after it would otherwise hide it from this test, which is exactly how a
+    # fragment reached a real Story.
+    lowered = re.sub(r"[,;:]+", " ", text.lower()).strip()
+    for opener in _FRAGMENT_OPENERS:
+        if lowered == opener or lowered.rstrip(".!?") == opener:
+            return False
+        if not lowered.startswith(opener + " "):
+            continue
+        if opener.startswith("on the"):
+            # "On the one hand, but there were moments..." - the phrase is
+            # whole, and what follows starts a fresh contrast halfway through
+            # someone else's thought.
+            rest = lowered[len(opener):].lstrip(" ,;:")
+            if rest.split()[0] in ("but", "and", "yet", "though"):
+                return False
+            continue
+        return False
+    return True
+
+
 def build_story(config: Config, post_id: int, out_dir: Path,
                 cache: dict[str, str], model: str = "small",
                 variant: int = 0) -> Built:
@@ -176,8 +240,7 @@ def build_story(config: Config, post_id: int, out_dir: Path,
     # A Story is one sentence a stranger can read; a fragment with neither a
     # capital nor a full stop is the tail of the previous sentence and reads as
     # a mistake ("evening."). Only whole sentences are candidates.
-    whole = [x for x in sentences if x.en.strip()[:1].isupper()
-             and x.en.strip().endswith((".", "!", "?"))]
+    whole = [x for x in sentences if _standalone_sentence(x.en)]
     # Thanks are not a story. A testimonial is full of "thank you so much" and
     # "I really recommend it", which say nothing a stranger can hold on to; a
     # Story built from them looks like the pipeline grabbed a random line.
@@ -306,6 +369,11 @@ def _story_headline(line: str, limit: int = 100) -> str:
     """
     sentence = line.split(". ")[0].rstrip(".")
     if len(sentence) <= limit:
+        if not sentence[:1].isupper():
+            # A Story is a thing a person says, so it opens like one: the
+            # clip gave "which I didn't even get" and the cover put it on a
+            # stranger's screen with a lowercase first letter.
+            sentence = sentence[:1].upper() + sentence[1:]
         return sentence + "."
     # Too long for the cover: break at a comma if that leaves a full thought,
     # otherwise at the last whole word that fits.

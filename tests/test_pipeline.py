@@ -1445,3 +1445,40 @@ def test_the_evening_carousel_comes_from_topics_when_the_channel_is_silent():
     drive.mark_topic(state, second, 2)
     # Both used: the rotation starts again rather than the evening going dark.
     assert drive.take_topic(root / drive.TOPICS_FILE, state)["id"] == "a"
+
+
+def test_a_story_line_is_a_sentence_and_not_a_leftover():
+    """A Story carries one line, and it has to be a line someone could read.
+
+    This clip really did ship "On the one hand." and "Which I didn't even get."
+    as Stories: Whisper cuts audio at pauses, and a pause falls in the middle of
+    a thought as often as at its end.
+    """
+    from rizhiykot_health.build import _standalone_sentence
+
+    good = [
+        "Katerina used to come for massages at those very baths.",
+        "You can tell me how you like the massage.",
+        "I don't know what impression others will have, but I'm satisfied.",
+        "It was the best massage of my life.",
+    ]
+    bad = [
+        "On the one hand.",
+        "On the one hand, but there were moments that I didn't even get.",
+        "Which I didn't even get.",
+        "But here, on the one hand, it was so correct, careful, and gentle.",
+        "And today, we were a small team with my colleagues.",
+        "Katerina came for a massage in those",          # ends on a promise
+        "day.",                                          # that is not a line
+    ]
+    for line in good:
+        assert _standalone_sentence(line), line
+    for line in bad:
+        assert not _standalone_sentence(line), line
+
+
+def test_a_story_never_opens_with_a_lowercase_letter():
+    """The clip gave "which I didn't even get" and the cover kept the case."""
+    from rizhiykot_health.build import _story_headline
+
+    assert _story_headline("which I didn't even get.") == "Which I didn't even get."
