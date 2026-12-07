@@ -1,0 +1,63 @@
+name: doctor
+# Answers one question: can the deployed bot see the source chat at all?
+# It prints no secret - only the bot's public username and Telegram's answers.
+on:
+  workflow_dispatch:
+
+jobs:
+  doctor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Who is the deployed bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          HEALTH_TELEGRAM_CHANNEL: ${{ vars.HEALTH_TELEGRAM_CHANNEL }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse
+          tok = os.environ["TELEGRAM_BOT_TOKEN"]
+          chat = os.environ["HEALTH_TELEGRAM_CHANNEL"]
+
+          def call(method, **params):
+              url = f"https://api.telegram.org/bot{tok}/{method}"
+              if params:
+                  url += "?" + urllib.parse.urlencode(params)
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as r:
+                      return json.loads(r.read().decode())
+              except urllib.error.HTTPError as e:
+                  return json.loads(e.read().decode())
+
+          me = call("getMe").get("result", {})
+          print(f"bot: @{me.get('username')} id={me.get('id')}")
+          print(f"privacy_mode_off(can_read_all_group_messages): {me.get('can_read_all_group_messages')}")
+
+          wh = call("getWebhookInfo").get("result", {})
+          print(f"webhook: url={wh.get('url')!r} pending={wh.get('pending_update_count')} "
+                f"allowed_updates={wh.get('allowed_updates')} last_error={wh.get('last_error_message')}")
+
+          c = call("getChat", chat_id=chat)
+          if not c.get("ok"):
+              print(f"getChat({chat}): FAILED - {c.get('description')}")
+              raise SystemExit(0)
+          d = c["result"]
+          print(f"chat: type={d.get('type')} is_forum={d.get('is_forum')} "
+                f"title={d.get('title')!r} username=@{d.get('username')} id={d.get('id')}")
+
+          m = call("getChatMember", chat_id=chat, user_id=me.get("id", 0))
+          if m.get("ok"):
+              r = m["result"]
+              print(f"membership: {r.get('status')} can_manage_chat={r.get('can_manage_chat')}")
+          else:
+              print(f"membership: NOT IN CHAT - {m.get('description')}")
+
+          u = call("getUpdates", offset=0, limit=100,
+                   allowed_updates=json.dumps(["message", "channel_post"]))
+          items = u.get("result") or []
+          print(f"pending updates visible to this bot: {len(items)}")
+          for it in items[-5:]:
+              msg = it.get("message") or it.get("channel_post") or {}
+              chat_obj = msg.get("chat") or {}
+              print(f"  update={it.get('update_id')} chat=@{chat_obj.get('username')} "
+                    f"text={(msg.get('text') or '')[:50]!r} video={'video' in msg}")
+          PY
