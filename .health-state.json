@@ -1,15 +1,9 @@
 {
-  "used": [
-    9101
-  ],
-  "planned": [
-    9101
-  ],
+  "used": [],
+  "planned": [],
   "tg": {
     "offset": 0,
     "pending": [],
-    "seen": [
-      9101
-    ]
+    "seen": []
   }
 }
