@@ -31,6 +31,7 @@ from .config import Config, ConfigError
 BASE = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org")
 API = BASE + "/bot{token}/{method}"
 FILE_BASE = BASE + "/file/bot{token}/{path}"
+OUR_BOT_ID = 9027661934  # @publuckbot, the poster this project runs as
 BOT_FILE_LIMIT = 20 * 1024 * 1024
 
 
@@ -102,8 +103,13 @@ def parse_update(update: dict, channel: str) -> Post | None:
     username = chat.get("username") or ""
     if channel and username and username.lower() != channel.lstrip("@").lower():
         return None
-    # a bot's own messages are not source material
-    if (message.get("from") or {}).get("is_bot"):
+    # A post published anonymously on behalf of the group carries the *group*
+    # as its sender, and Telegram marks a group `is_bot: true`. Rejecting it
+    # threw away every such post before it reached the queue, which is exactly
+    # what @abouthealthvlg does. Our own bot is still skipped, and a different
+    # chat already returned above, so the only bot left to skip is us.
+    sender = message.get("from") or {}
+    if sender.get("is_bot") and str(sender.get("id")) == str(OUR_BOT_ID):
         return None
 
     post = Post(message_id=message.get("message_id", 0),

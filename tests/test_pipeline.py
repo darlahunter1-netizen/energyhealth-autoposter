@@ -291,12 +291,6 @@ def test_a_video_sent_as_a_document_still_counts_as_a_video():
     assert post.kind == "video" and post.video == "doc1"
 
 
-def test_the_bots_own_messages_are_never_source_material():
-    update = {"message": {"chat": {"username": "abouthealthvlg"}, "message_id": 46,
-                          "from": {"is_bot": True}, "text": "posted by the bot"}}
-    assert telegram.parse_update(update, "@abouthealthvlg") is None
-
-
 # ── a Telegram Desktop export, the route that needs no api_id ───────────────
 def test_the_text_field_of_an_export_is_a_list_not_a_string():
     """The trap: with any formatting, `text` is a list of parts.
@@ -1308,3 +1302,32 @@ def test_one_day_gets_a_reel_and_a_carousel_when_both_exist(tmp_path):
     roles = [s.role for s in slots]
     assert "reel" in roles and "carousel" in roles
     assert roles.count("story") == 3
+
+
+def test_an_anonymous_group_post_is_source_material():
+    """A post made on behalf of the group arrives with the group as `from`.
+
+    Telegram marks a group sender `is_bot: true`, so treating every bot sender
+    as "not source material" silently dropped every such post: @abouthealthvlg
+    publishes exactly this way, and the account never saw a thing.
+    """
+    from rizhiykot_health import telegram
+
+    update = {"update_id": 1, "message": {
+        "message_id": 77, "date": "1700000000", "text": "Отзыв о сне",
+        "chat": {"username": "abouthealthvlg", "type": "supergroup"},
+        "from": {"id": -1002376914140, "is_bot": True, "first_name": "Энергии Здоровья"},
+    }}
+    post = telegram.parse_update(update, "@abouthealthvlg")
+    assert post is not None and post.text == "Отзыв о сне"
+
+
+def test_our_own_post_is_still_ignored():
+    from rizhiykot_health import telegram
+
+    update = {"update_id": 2, "message": {
+        "message_id": 78, "date": "1700000000", "text": "готово",
+        "chat": {"username": "abouthealthvlg", "type": "supergroup"},
+        "from": {"id": telegram.OUR_BOT_ID, "is_bot": True, "username": "publuckbot"},
+    }}
+    assert telegram.parse_update(update, "@abouthealthvlg") is None
