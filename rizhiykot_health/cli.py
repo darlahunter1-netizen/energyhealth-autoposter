@@ -283,6 +283,20 @@ def cmd_publish(config: Config, args) -> int:
     print(f"\n{uploaded} file(s) uploaded, {created} post(s) created, {failed} failure(s)")
     if not live:
         print("nothing was sent: pass --confirm PUBLISH to publish for real")
+        return 1 if failed else 0
+
+    # A day only stops being pending once Buffer has actually taken every slot.
+    # `build` marks a source used the moment its files exist, which is right -
+    # a failed render must not be retried forever - but a slot that Buffer
+    # refused would otherwise be forgotten: the queue file is committed and the
+    # next run would start from an empty one, and tomorrow's plan would have
+    # nothing left to build from. Keeping the file makes the retry automatic.
+    if failed:
+        print("the day stays in the queue; the next run will try the same slots "
+              "again instead of losing them")
+    else:
+        queue_path.unlink(missing_ok=True)
+        print("queue cleared: every slot is in Buffer's hands")
     return 1 if failed else 0
 
 

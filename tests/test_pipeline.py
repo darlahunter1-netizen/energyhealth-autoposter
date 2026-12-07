@@ -1056,3 +1056,32 @@ def test_publishing_an_empty_day_is_a_no_op_not_a_failure(tmp_path):
                                                   "upload": False,
                                                   "save_payload": False})())
     assert code == 0
+
+
+def test_a_refused_slot_is_not_lost(tmp_path, monkeypatch):
+    """Buffer refusing a slot must keep the day, not silently drop it."""
+    import json
+    from rizhiykot_health import cli, media, publish
+
+    config = Config.from_env({"BUFFER_API_KEY": "k", "HEALTH_HANDLE": "@x",
+                              "HEALTH_INSTAGRAM_CHANNEL_ID": "c"}, workdir=tmp_path)
+    queue = tmp_path / "content" / "queue.json"
+    queue.parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "media" / "d").mkdir(parents=True)
+    (tmp_path / "media" / "d" / "a.jpg").write_bytes(b"x" * 9000)
+    queue.write_text(json.dumps([{
+        "date": "2026-12-09", "role": "story", "time": "09:30", "source_id": 7,
+        "title": "", "caption": "c", "alt": [""], "due_at": "2026-12-09T02:30:00Z",
+        "media": ["media/d/a.jpg"]}]), encoding="utf-8")
+
+    monkeypatch.setattr(media.Repo, "from_env", classmethod(lambda cls: object()))
+    monkeypatch.setattr(media, "publish_files",
+                        lambda *a, **k: {str(tmp_path / "media/d/a.jpg"): "https://x/a.jpg"})
+    def boom(*a, **k):
+        raise publish.PostError("buffer said no")
+    monkeypatch.setattr(publish, "send", boom)
+
+    code = cli.cmd_publish(config, type("A", (), {"confirm": "PUBLISH", "upload": True,
+                                                  "save_payload": False})())
+    assert code == 1
+    assert queue.exists(), "a refused day must survive to be retried"

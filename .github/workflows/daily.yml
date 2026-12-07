@@ -16,8 +16,11 @@ name: Энергии Здоровья → Instagram
 
 on:
   schedule:
-    # every 15 minutes: pick up new channel posts
-    - cron: "*/15 * * * *"
+    # every 15 minutes during the waking day, hourly at night. Telegram holds an
+    # unread update for 24 hours, so the night gap loses nothing; it only spares
+    # the repository a hundred commits a day for a channel that is asleep.
+    - cron: "*/15 2-16 * * *"
+    - cron: "7 17-23,0,1 * * *"
     # 01:15 UTC = 08:15 Asia/Bangkok: build and schedule today
     - cron: "15 1 * * *"
   workflow_dispatch:
@@ -145,6 +148,13 @@ jobs:
           ARMED: ${{ vars.HEALTH_LIVE }}
         run: |
           set -uo pipefail
+          # Build here as well as in the build job: the queue is a file in a
+          # fresh checkout, and after a failed day it holds yesterday's slots -
+          # which must not be handed to Buffer under today's date. Building
+          # first turns "nothing new in the channel" into a truthful no-op.
+          python -m rizhiykot_health.cli plan --days 1 --start "$(TZ=Asia/Bangkok date +%F)" || true
+          python -m rizhiykot_health.cli build || true
+
           live=false
           # A manual dispatch has to be unambiguous: mode=publish AND the word.
           if [ "$MODE" = "publish" ] && [ "$CONFIRM" = "PUBLISH" ]; then live=true; fi
@@ -176,9 +186,16 @@ jobs:
           fi
           git config user.name "health-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add -f .health-state.json
-          git diff --cached --quiet || git commit -m "chore: intake state $(date -u +%Y-%m-%dT%H:%M)"
-          git push
+          git add -f .health-state.json content/queue.json
+          # State is not an empty diff merely because the clock moved: a quiet
+          # poll leaves every byte identical, and those runs must not leave a
+          # commit behind. The timestamp keeps the idempotent case honest.
+          git diff --cached --quiet && { echo "state unchanged - nothing to keep"; exit 0; }
+          git commit -m "chore: state $(date -u +%Y-%m-%dT%H:%M)"
+          # Two schedules can overlap; rebasing keeps both runs' memory. If the
+          # rebase fights, the next run rebuilds the same state from the API.
+          git pull --rebase --autostash origin main || { echo "::warning::state push skipped, next run will rebuild it"; exit 0; }
+          git push || echo "::warning::state push skipped, next run will rebuild it"
 
       - name: Keep the rendered media for inspection
         if: always()
