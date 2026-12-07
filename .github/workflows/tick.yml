@@ -38,35 +38,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
+      # The gate runs *before* checkout and Python. A tick that finds nothing
+      # to do then costs one API call and about five seconds - and, more to the
+      # point, it cannot sit in a queue behind other jobs. The outside clock
+      # knocks every twelve minutes; at eighty-odd full jobs a day the
+      # repository's runners were saturated, and a tick that should have
+      # published at nine sat queued for forty minutes.
       - name: Is there anything to do?
         id: gate
         env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          HEALTH_TELEGRAM_CHANNEL: ${{ vars.HEALTH_TELEGRAM_CHANNEL || '@abouthealthvlg' }}
           HEALTH_DRIVE_FOLDER: ${{ vars.HEALTH_DRIVE_FOLDER }}
+          HEALTH_TICK_TOKEN: ${{ secrets.HEALTH_MEDIA_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          set +e
-          python -m rizhiykot_health.cli due
-          code=$?
-          echo "needed=$([ $code -eq 0 ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+          answer=$(python3 "$GITHUB_WORKSPACE/.github/gate.py" 2>&1) || true
+          echo "$answer"
+          if printf '%s' "$answer" | grep -q '^due:'; then
+            echo "needed=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=no" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Nothing to do - stop here
-        if: steps.gate.outputs.needed == 'no'
-        run: |
-          echo "the channel is quiet and today is already scheduled; nothing to do"
-          # Once a day, say so out loud: a green tick that never reports anything
-          # is indistinguishable from a tick that stopped working, and this run
-          # is the only thing that can tell the two apart.
-          hour=$(date -u +%H)
-          if [ -f content/.last-pulse ] && [ "$(cat content/.last-pulse)" = "$(date -u +%F)" ]; then
-            exit 0
-          fi
-          echo "::notice::heartbeat $(date -u +%FT%TZ): the channel has produced nothing new; the pipeline is alive and waiting"
-          mkdir -p content && date -u +%F > content/.last-pulse
+        if: steps.gate.outputs.needed != 'yes'
+        run: echo "nothing to do this tick; the pipeline is alive and waiting"
 
       - name: Cache the models
         if: steps.gate.outputs.needed == 'yes'
