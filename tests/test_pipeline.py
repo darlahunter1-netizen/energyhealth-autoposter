@@ -1232,3 +1232,64 @@ def test_a_slot_that_has_passed_moves_to_tomorrow():
 
     future = (now + timedelta(hours=5)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     assert next_free_day(future, "19:00", 7) is None
+
+
+def test_three_stories_do_not_repeat_the_same_line():
+    """A story sequence that says the same thing three times reads as a bug."""
+    from rizhiykot_health import build, speech
+
+    class S:
+        def __init__(self, en, start=0.0):
+            self.en, self.start = en, start
+
+    sentences = [S("My name is Irina and I am 47 years old."),
+                 S("For two years I woke up already tired."),
+                 S("I stopped drinking coffee after lunch."),
+                 S("A month later I woke up before my alarm.")]
+
+    picked = []
+    for variant in (0, 1, 2):
+        orig = speech.make_subtitles
+        speech.make_subtitles = lambda *a, **k: sentences
+        orig_probe, orig_cover, orig_src = build.reel.probe, build.reel.cover, build._source_video
+        build.reel.probe = lambda p: (22.0, 1080, 1920)
+        build.reel.cover = lambda *a, **k: None
+        build._source_video = lambda cfg, pid: __import__("pathlib").Path("/tmp/x.mp4")
+        try:
+            item = build.build_story(Config.from_env({}, workdir=Path("/tmp")), 1,
+                                     Path("/tmp"), {}, variant=variant)
+            picked.append(item.caption)
+        finally:
+            speech.make_subtitles, build.reel.probe = orig, orig_probe
+            build.reel.cover, build._source_video = orig_cover, orig_src
+    assert len(set(picked)) == 3, picked
+
+
+def test_a_breath_is_not_a_sentence():
+    """One word left by a pause must not become a Story of its own."""
+    from rizhiykot_health import speech
+
+    class S:
+        def __init__(self, ru, start, duration):
+            self.ru, self.start, self.end = ru, start, start + duration
+            self.en = ""
+
+    out = speech._tidy([S("Меня зовут Ирина, мне сорок семь лет.", 0.0, 3.0),
+                        S("каждый вечер.", 3.0, 1.0)])
+    assert len(out) == 1
+    assert out[0].ru.endswith("каждый вечер."), out[0].ru
+
+
+def test_one_segment_with_two_sentences_becomes_two():
+    """Three Stories need three sentences; Whisper packs two into one entry."""
+    from rizhiykot_health import speech
+
+    class S:
+        def __init__(self, ru, start, end):
+            self.ru, self.start, self.end, self.en, self.words = ru, start, end, "", []
+
+    out = speech.split_into_sentences([
+        S("Я начал с простого. Через месяц проснулся сам.", 0.0, 10.0)])
+    assert [x.ru for x in out] == ["Я начал с простого.", "Через месяц проснулся сам."]
+    assert out[0].start == 0.0 and out[-1].end == 10.0
+    assert out[0].end <= out[1].start + 1e-6

@@ -99,10 +99,10 @@ def build_reel(config: Config, post_id: int, out_dir: Path,
     out = out_dir / "reel.mp4"
     reel.render(source, out, cuts=cues, trim=(head, tail))
 
-    english = " ".join(s.en for s in sentences).strip()
+    english = _fix_names(" ".join(s.en for s in sentences).strip())
     brand = brand_file.load()
     caption = publish.caption(
-        english,
+        _fix_names(english),
         source_note=brand_file.attribution(brand)
         or "Translated from a testimonial in the Russian health channel.",
         handle=config.handle,
@@ -121,14 +121,18 @@ def build_carousel(config: Config, post_id: int, out_dir: Path,
     """One text post becomes a translated carousel."""
     text = _source_text(config, post_id)
     outline = planner.split_text_post(text)
+    # A name the transcriber invented must not survive into slides either.
 
     outline["title"] = translate.translate(outline["title"], cache)
     outline["closing"] = translate.translate(outline["closing"], cache)
     if outline.get("kicker"):
         outline["kicker"] = translate.translate(outline["kicker"], cache)
     for slide in outline["slides"]:
-        slide["title"] = translate.translate(slide["title"], cache)
-        slide["lines"] = translate.translate_lines(slide.get("lines") or [], cache)
+        slide["title"] = _fix_names(translate.translate(slide["title"], cache))
+        slide["lines"] = [_fix_names(x) for x in
+                          translate.translate_lines(slide.get("lines") or [], cache)]
+    outline["title"] = _fix_names(outline["title"])
+    outline["closing"] = _fix_names(outline["closing"])
 
     paths = carousel.build(outline, out_dir, handle=config.handle)
     brand = brand_file.load()
@@ -163,17 +167,66 @@ def build_story(config: Config, post_id: int, out_dir: Path,
     if not sentences:
         raise BuildError(f"message {post_id}: no speech to caption a story with")
 
-    ordered = sorted(sentences, key=lambda s: len(s.en), reverse=True)
+    # Three stories must not say the same thing. "WATCH THE FULL REEL" used to
+    # sit on the person's first sentence, which is the sentence the opening
+    # story already shows - the sequence looked broken to anyone who flipped
+    # through it. Each variant now takes a sentence nobody else has, and the
+    # closing one takes the last thing said, which is where a testimonial puts
+    # its result.
+    # A Story is one sentence a stranger can read; a fragment with neither a
+    # capital nor a full stop is the tail of the previous sentence and reads as
+    # a mistake ("evening."). Only whole sentences are candidates.
+    whole = [x for x in sentences if x.en.strip()[:1].isupper()
+             and x.en.strip().endswith((".", "!", "?"))]
+    candidates = whole or sentences
+    # A testimonial often has two long sentences, not three short ones. Splitting
+    # the longest at its own comma gives a third honest line instead of making
+    # two Stories say the same thing.
+    if len(candidates) < 3:
+        longest = max(candidates, key=lambda x: len(x.en))
+        head, sep, tail = longest.en.partition(", ")
+        while sep and (len(head) < 45 or len(tail) < 45):
+            head, sep, tail = head.partition(", ") if ", " in head else (head, "", "")
+        if sep:
+            import copy
+            left = copy.copy(longest); left.en = head + "."
+            right = copy.copy(longest); right.en = tail[0].upper() + tail[1:]
+            if not right.en.endswith((".", "!", "?")):
+                right.en += "."
+            at = candidates.index(longest)
+            candidates = candidates[:at] + [left, right] + candidates[at + 1:]
+    count = len(candidates)
+
+    def pick(index: int) -> str:
+        return candidates[max(0, min(index, count - 1))].en
+
+    # Each Story in a day must say something the others do not. Three Stories
+    # built from two suitable sentences used to collapse onto the same line,
+    # and the sequence read as a bug to anyone who flipped through it. The
+    # first takes the opening, the last takes the result, and the middle one
+    # takes whatever is left - if that is nothing, it shows a different moment
+    # of the clip with a different headline instead of repeating a sentence.
+    # Distinct-first: the whole point of a sequence is that it says three
+    # things, so a variant takes the first unused sentence that fits its job,
+    # and only falls back to a repeat when the clip truly has nothing else.
     if variant == 0:
-        line = ordered[0].en
-        at, kicker = min(2.0, max(0.5, sentences[0].start + 0.5)), ""
+        index, kicker = 0, ""
     elif variant == 1:
-        line = (ordered[1] if len(ordered) > 1 else ordered[0]).en
-        at, kicker = duration * 0.4, "IN THEIR OWN WORDS"
+        index, kicker = 1, "IN THEIR OWN WORDS"
     else:
-        line = sentences[0].en
-        at, kicker = duration * 0.65, "WATCH THE FULL REEL"
-    headline = _story_headline(line)
+        index, kicker = count - 1, "WATCH THE FULL REEL"
+    if variant and pick(index) == pick(0):
+        spare = next((i for i in range(count) if pick(i) != pick(0)), None)
+        if spare is not None:
+            index = spare
+    line = pick(index)
+    if variant == 0:
+        at = min(2.0, max(0.5, candidates[0].start + 0.5))
+    elif variant == 1:
+        at = duration * 0.4
+    else:
+        at = duration * 0.65
+    headline = _fix_names(_story_headline(line))
 
     still = out_dir / "story.jpg"
     reel.cover(source, still, at=max(0.2, min(at, max(0.3, duration - 0.3))),
@@ -181,6 +234,25 @@ def build_story(config: Config, post_id: int, out_dir: Path,
     return Built(date=out_dir.parent.name, role="story", time=config.story_slots[0],
                  media=[still], caption=headline, source_id=post_id,
                  title=headline[:80])
+
+
+_NAMES_AFTER_TRANSLATION = (
+    (r"\bTerina\b", "Irina"), (r"\bIrma\b", "Irina"),
+    (r"\bYelena\b", "Elena"), (r"\bOlya\b", "Olga"),
+)
+
+
+def _fix_names(text: str) -> str:
+    """The transcriber invents names; the audience reads them.
+
+    "Ирина" came out of Whisper as "Terina" - in Cyrillic, so the correction
+    has to happen on the English side too, or every slide and caption of that
+    testimonial carries a stranger's name.
+    """
+    import re
+    for pattern, name in _NAMES_AFTER_TRANSLATION:
+        text = re.sub(pattern, name, text, flags=re.IGNORECASE)
+    return text
 
 
 def _story_headline(line: str, limit: int = 100) -> str:

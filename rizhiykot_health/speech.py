@@ -22,6 +22,7 @@ than two lines that each get 800 ms.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from pathlib import Path
 
 import numpy as np
@@ -141,7 +142,8 @@ def make_subtitles(path: Path, model: str = "small",
     """
     # fragments are joined before translation: "мне" + "41 год" alone
     # each lose their meaning, and the pair came back as "my sentence".
-    sentences = translate.merge_fragments(transcribe(path, model))
+    sentences = split_into_sentences(
+        _tidy(translate.merge_fragments(transcribe(path, model))))
     for sentence in sentences:
         try:
             sentence.en = translate.translate(sentence.ru, cache)
@@ -150,6 +152,85 @@ def make_subtitles(path: Path, model: str = "small",
                 raise
             sentence.en = _whisper_translate(path, sentence)
     return sentences
+
+
+# Whisper hears a Russian name and writes what it knows. "Ирина" came back as
+# "Terina", and that name then reached a carousel caption and a Story - the
+# person the testimonial is about was renamed by the transcriber. The owner's
+# own vocabulary file already exists for this kind of correction.
+_NAME_RULES = (
+    (r"\bTerina\b", "Irina"), (r"\bIrma\b", "Irina"), (r"\bIlina\b", "Irina"),
+    (r"\bOlga\b", "Olga"), (r"\bYelena\b", "Elena"), (r"\bElena\b", "Elena"),
+)
+
+
+def _tidy(sentences: list[Sentence]) -> list[Sentence]:
+    """Undo the places where a pause cut a sentence in half.
+
+    Whisper breaks on silence, and silence falls between two clauses as often
+    as between two sentences. A real case from a testimonial: "...walking for
+    half an hour every" | "day. A month later I woke up before my alarm." The
+    second segment starts mid-sentence and carries the ending of the first, so
+    reading either alone makes no sense - and the Story built from the second
+    one said "day.".
+
+    Two repairs, both decided by the text rather than by a word count:
+
+    * a segment with no capital and no sentence-ending punctuation at its
+      start is the continuation of what came before - glue it back;
+    * a segment too short to stand alone (fewer than three words) is glued to
+      its neighbour for the same reason.
+    """
+    out: list[Sentence] = []
+    for sentence in sentences:
+        text = sentence.ru.strip()
+        if not text:
+            continue
+        continues = out and (text[:1].islower() and
+                             not out[-1].ru.rstrip().endswith((".", "!", "?")))
+        short = len(text.split()) < 3
+        if out and (continues or short):
+            out[-1].ru = f"{out[-1].ru.rstrip()} {text}"
+            out[-1].end = max(out[-1].start + 0.1, sentence.end)
+            continue
+        out.append(sentence)
+
+    for sentence in out:
+        for pattern, name in _NAME_RULES:
+            sentence.ru = re.sub(pattern, name, sentence.ru, flags=re.IGNORECASE)
+    return out
+
+
+def split_into_sentences(sentences: list[Sentence]) -> list[Sentence]:
+    """One sentence per entry, with the audio's time shared between them.
+
+    Whisper returns the text between two pauses, and a pause often falls after
+    a comma, not after a full stop - so one entry can hold two complete
+    sentences: "I started walking every evening. A month later I woke up before
+    my alarm." Everything downstream (a Story takes one line, a caption takes
+    the best one) then has only two choices where the person said four things,
+    and three Stories ended up repeating each other.
+
+    The timing is apportioned by character count: exact enough for burned-in
+    captions, and never inventing time that is not in the clip.
+    """
+    out: list[Sentence] = []
+    for sentence in sentences:
+        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", sentence.ru.strip()) if p.strip()]
+        if len(parts) <= 1:
+            out.append(sentence)
+            continue
+        total = sum(len(p) for p in parts) or 1
+        cursor = sentence.start
+        span = sentence.end - sentence.start
+        for index, part in enumerate(parts):
+            share = span * len(part) / total
+            end = sentence.end if index == len(parts) - 1 else cursor + share
+            out.append(Sentence(start=cursor, end=end, ru=part,
+                                words=[w for w in sentence.words
+                                       if cursor - 0.001 <= w.start < end]))
+            cursor = end
+    return out
 
 
 def _whisper_translate(path: Path, sentence: Sentence) -> str:
