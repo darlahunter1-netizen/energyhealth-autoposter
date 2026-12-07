@@ -27,6 +27,9 @@ env:
   HEALTH_TZ_OFFSET: ${{ vars.HEALTH_TZ_OFFSET || '7' }}
   HEALTH_MEDIA_BRANCH: media
   HEALTH_MEDIA_REPO: ${{ vars.HEALTH_MEDIA_REPO }}
+  # The token that may write the media branch. Without it preflight correctly
+  # refuses to publish - which is how this step first failed.
+  HEALTH_MEDIA_TOKEN: ${{ secrets.HEALTH_MEDIA_TOKEN || secrets.GITHUB_TOKEN }}
   BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
   BUFFER_ORG_ID: ${{ secrets.BUFFER_ORG_ID }}
   HEALTH_INSTAGRAM_CHANNEL_ID: ${{ secrets.HEALTH_INSTAGRAM_CHANNEL_ID }}
