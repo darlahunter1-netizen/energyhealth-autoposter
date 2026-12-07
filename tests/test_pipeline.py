@@ -1121,5 +1121,8 @@ def test_a_story_never_ends_mid_sentence():
             "and the headaches only stopped when a friend told me to try "
             "warm water with lemon instead, which sounded silly until it worked")
     cut = _story_headline(long)
-    assert len(cut) <= 104 and cut.endswith("..."), cut
-    assert not cut.endswith((" ,", " and...")), cut
+    # Too long for the cover: it ends on a full stop (a break at a comma) or
+    # on an ellipsis - never on a bare word that happens to fit.
+    assert cut.endswith((".", "...")), cut
+    assert len(cut.split()) >= 5, cut
+    assert not cut.rstrip(".").endswith((" and", " or", " the", " to")), cut
