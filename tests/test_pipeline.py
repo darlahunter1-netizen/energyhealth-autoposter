@@ -1085,3 +1085,25 @@ def test_a_refused_slot_is_not_lost(tmp_path, monkeypatch):
                                                   "save_payload": False})())
     assert code == 1
     assert queue.exists(), "a refused day must survive to be retried"
+
+
+def test_yesterday_never_leaks_into_today(tmp_path, monkeypatch):
+    """A stale queue or slot list must not be published under a new date."""
+    import json
+    from rizhiykot_health import cli, planner
+
+    config = Config.from_env({}, workdir=tmp_path)
+    content = tmp_path / "content"
+    content.mkdir(parents=True)
+    stale = [{"date": "2000-01-01", "time": "12:00", "role": "reel", "source_id": 1},
+             {"date": "2000-01-01", "time": "19:00", "role": "carousel", "source_id": 2}]
+    (content / "slots.json").write_text(json.dumps(stale), encoding="utf-8")
+    (content / "queue.json").write_text(json.dumps([{"date": "2000-01-01"}]), encoding="utf-8")
+    planner.save_state(config.paths()["state"], {"used": [1, 2], "planned": [], "tg": {}})
+
+    code = cli.cmd_plan(config, type("A", (), {"days": 1, "start": "2026-12-09"})())
+    assert code == 0
+    assert not (content / "slots.json").exists()
+    assert not (content / "queue.json").exists()
+    assert cli.cmd_build(config, type("A", (), {"no_drain": True, "model": None,
+                                                "allow_partial": False})()) == 0

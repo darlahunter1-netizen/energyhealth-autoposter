@@ -126,6 +126,10 @@ def cmd_plan(config: Config, args) -> int:
     intake.queue_from_inbox(config, state)
     posts = intake.posts_from_state(state)
     if not posts:
+        # Nothing to plan means nothing to publish: a queue or slot list left
+        # from the last productive day would be re-sent under today's date.
+        for name in ("slots.json", "queue.json"):
+            (config.paths()["content"] / name).unlink(missing_ok=True)
         # Distinguishing "nothing new" from "nothing ever" matters: a scheduled
         # run that finds the channel quiet must not be a red X in Actions, and
         # an operator looking at an empty account deserves to know why.
@@ -141,8 +145,14 @@ def cmd_plan(config: Config, args) -> int:
     try:
         slots = planner.plan(posts, state, config, days=args.days, start=args.start)
     except planner.PlanError as exc:
-        print(f"cannot plan: {exc}")
-        return 1
+        # Being out of material is a fact about the channel, not a fault in the
+        # code: one testimonial feeds one day. The run says so and stops green.
+        # Yesterday's files go too: a stale queue must never be handed to
+        # Buffer under today's date, and a stale slot list would render it.
+        for name in ("slots.json", "queue.json"):
+            (config.paths()["content"] / name).unlink(missing_ok=True)
+        print(f"nothing to plan today: {exc}")
+        return 0
     state["planned"] = [slot.source_id for slot in slots]
     planner.save_state(state_path, state)
     out = config.paths()["content"] / "slots.json"
@@ -158,8 +168,8 @@ def cmd_plan(config: Config, args) -> int:
 def cmd_build(config: Config, args) -> int:
     slots_path = config.paths()["content"] / "slots.json"
     if not slots_path.exists():
-        print("no slots.json; run plan first")
-        return 1
+        print("nothing to build: no slots for today")
+        return 0
     state, state_path = _state(config)
     if not args.no_drain:
         report = intake.drain(config, state)
