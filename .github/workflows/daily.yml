@@ -186,7 +186,10 @@ jobs:
           fi
           git config user.name "health-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add -f .health-state.json content/queue.json
+          # `git add` on a path that does not exist is a fatal error, and the
+          # queue only exists on a day that had something to build.
+          git add -f .health-state.json
+          [ -f content/queue.json ] && git add -f content/queue.json || true
           # State is not an empty diff merely because the clock moved: a quiet
           # poll leaves every byte identical, and those runs must not leave a
           # commit behind. The timestamp keeps the idempotent case honest.
