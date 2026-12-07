@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Инстаграм: оформление аккаунта и SEO</title>
+<style>
+  :root {
+    --ink: #1c2226; --cream: #f7f4ee; --accent: #227860;
+    --accent-light: #96cdb4; --line: #d9d3c7; --muted: #6b6f72;
+    --warn-bg: #fdf3e7; --warn-line: #e8b98a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--cream); color: var(--ink);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 34px; line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 {
+    font-size: 15px; text-transform: uppercase; letter-spacing: .12em;
+    color: var(--accent); margin: 44px 0 14px; font-weight: 700;
+  }
+  h3 { font-size: 19px; margin: 26px 0 8px; }
+  p { margin: 0 0 12px; }
+  .lede { font-size: 18px; color: #3b4247; max-width: 62ch; }
+  .meta { color: var(--muted); font-size: 14px; }
+  .card {
+    background: #fff; border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px 22px; margin: 14px 0;
+  }
+  .copy {
+    position: relative; background: #fff; border: 1px solid var(--line);
+    border-left: 4px solid var(--accent); border-radius: 10px;
+    padding: 16px 18px; margin: 10px 0 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 15px; white-space: pre-wrap; word-break: break-word;
+  }
+  .why { font-size: 14px; color: var(--muted); margin: 6px 0 18px; }
+  .why b { color: #3b4247; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 6px; font-size: 15px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .ok { color: var(--accent); font-weight: 700; }
+  .bad { color: #b4472e; font-weight: 700; }
+  .pill {
+    display: inline-block; background: var(--accent-light); color: #17352b;
+    border-radius: 999px; padding: 3px 11px; font-size: 13px; font-weight: 600;
+    margin-right: 6px;
+  }
+  .warn { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 8px; padding: 14px 16px; }
+  .profile {
+    display: flex; gap: 22px; align-items: center; background: #fff;
+    border: 1px solid var(--line); border-radius: 14px; padding: 20px;
+  }
+  .profile img { width: 96px; height: 96px; border-radius: 50%; border: 1px solid var(--line); }
+  .nums { display: flex; gap: 26px; margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+  .nums b { display: block; color: var(--ink); font-size: 17px; }
+  .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%;
+        background: var(--accent); color: #fff; align-items: center; justify-content: center;
+        font-size: 14px; font-weight: 700; margin-right: 8px; }
+  footer { margin-top: 56px; border-top: 1px solid var(--line); padding-top: 18px;
+            font-size: 14px; color: var(--muted); }
+  @media (max-width: 620px) { .profile { flex-direction: column; text-align: center; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Инстаграм: оформление и SEO</h1>
+  <p class="lede">Всё, что нужно скопировать в приложение при создании аккаунта, и почему именно так.
+  Проверено по правилам Instagram на ноябрь 2026, а не по советам трёхлетней давности.</p>
+
+  <h2>Что изменилось за последний год</h2>
+  <table>
+    <tr><th>Было</th><th>Стало</th><th>Что это значит для нас</th></tr>
+    <tr><td>30 хештегов под постом</td><td><b>5 максимум</b> с 18 декабря 2025</td>
+        <td>Шестой тег не «слабее работает», а <b>ломает публикацию</b>. Пять — потолок, а не цель.</td></tr>
+    <tr><td>Био как список слов</td><td>Имя и био читает поиск</td>
+        <td>Ключевые слова идут в <b>поле имени</b>, а не в @ник.</td></tr>
+    <tr><td>Текст на картинке = SEO</td><td>Текст с картинки не читается</td>
+        <td>Заголовок слайда идёт <b>в подпись и alt-текст</b>, иначе его для поиска не существует.</td></tr>
+  </table>
+
+  <h2>1. Профиль — копировать как есть</h2>
+
+  <div class="profile">
+    <img src="data:image/png;base64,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" alt="Аватар: восход солнца над горизонтом">
+    <div>
+      <div style="font-weight:700; font-size:19px;">Энергии Здоровья <span style="color:var(--muted);font-weight:400">→ Daily Energy</span></div>
+      <div style="color:var(--muted);">@abouthealth.en · Health &amp; Wellness · English</div>
+      <div class="nums">
+        <div><b>28</b>символов в имени</div>
+        <div><b>119</b>символов в био</div>
+        <div><b>5</b>хештегов максимум</div>
+      </div>
+    </div>
+  </div>
+
+  <h3>Поле «Имя» (Name)</h3>
+  <div class="copy">Daily Energy & Health Habits</div>
+  <p class="why"><b>Почему так.</b> Это отдельные 30 символов под аватаром, и это самое сильное текстовое
+  поле во всём профиле: поиск внутри Instagram сверяется с ним раньше, чем с @ником и описанием.
+  Большинство тратит его на повтор названия бренда — то есть на слово, которое никто не ищет.
+  Здесь стоят три темы, которые ищет наша аудитория: энергия, сон, привычки.</p>
+
+  <h3>Описание (Bio) — 150 символов</h3>
+  <div class="copy">Real stories about energy, sleep and movement.
+Translated daily from a Russian health channel.
+New story every morning.</div>
+  <p class="why"><b>Почему так.</b> Первая строка называет темы словами аудитории. Вторая честно
+  говорит, откуда материал: переведённому отзыву нужно объяснение, иначе он выглядит выдуманным.
+  Хештегов в био нет — они занимают место и не ведут к подписке.</p>
+
+  <h3>Имя пользователя</h3>
+  <div class="copy">@abouthealth.en</div>
+  <p class="why">Совпадает с ником в подписи под каждым постом, который печатает пайплайн,
+  и с футером каждого слайда. Одно имя на всех поверхностях — это тоже сигнал.</p>
+
+  <h3>Категория</h3>
+  <div class="copy">Health &amp; Wellness</div>
+  <p class="why"><b>Обязательно professional account</b> (Business или Creator) — Buffer не умеет
+  публиковать в личный аккаунт. Заодно это включает индексацию постов поисковиками: с июля 2025
+  публичные посты профессиональных аккаунтов попадают в Google.</p>
+
+  <h2>2. Пять хештегов — по типу поста</h2>
+  <table>
+    <tr><th>Пост</th><th>Теги</th><th>Логика</th></tr>
+    <tr><td><b>Reels</b></td><td>#energyboost #healthyhabits #sleepbetter #reallifestories #healthylifestyle</td>
+        <td>История + привычки + сон</td></tr>
+    <tr><td><b>Карусель</b></td><td>#healthyhabits #energytips #dailyhabits #wellnesstips #moreenergy</td>
+        <td>Прикладное: привычки, советы, энергия</td></tr>
+    <tr><td><b>Stories</b></td><td>#healthyhabits #dailyenergy</td>
+        <td>Почти не работают в историях — два тега для порядка</td></tr>
+  </table>
+  <p class="why">Не использовать никогда: <span class="bad">#reels</span>, <span class="bad">#explore</span>,
+  <span class="bad">#fyp</span>, <span class="bad">#love</span>, <span class="bad">#instagood</span>.
+  Под ними лежат миллионы постов, и Instagram сам говорит, что они не помогают.</p>
+
+  <h2>3. Подпись под постом</h2>
+  <p>Первые 125 символов видит и лента, и поиск, поэтому ключевая фраза стоит в самом начале,
+  живой фразой, а не списком слов.</p>
+
+  <h3>Reels</h3>
+  <div class="copy">One real story about getting energy back:
+
+My name is Olga, I am 41 years old. A year ago I woke up exhausted and couldn't get up without coffee…
+
+Translated from a testimonial in the Russian health channel.
+Daily stories about energy, sleep and movement.
+
+#energyboost #healthyhabits #sleepbetter #reallifestories #healthylifestyle</div>
+
+  <h3>Карусель</h3>
+  <div class="copy">Three reasons why you have no energy in the evening
+
+1. Not enough sleep
+2. Sitting all day
+3. Late dinners
+
+Follow @abouthealth.en for daily energy, sleep and movement.
+
+Translated from a text post in the Russian health channel.
+
+#healthyhabits #energytips #dailyhabits #wellnesstips #moreenergy</div>
+
+  <h2>4. Alt-текст — по одному на каждый слайд</h2>
+  <p>Это описание картинки для тех, кто пользуется экранным диктором. Побочный эффект: это
+  единственный способ, которым текст с картинки вообще становится текстом для поиска.</p>
+
+  <div class="copy">Слайд 1 (обложка)
+Text card on a cream background reading "Three reasons why you have no energy in the evening" — the title of a carousel about energy and daily habits.
+
+Слайд 2
+Text card number 1 of a carousel about healthy habits, reading "not enough sleep".
+
+Слайд 3
+Text card number 2 of a carousel about healthy habits, reading "sitting all day".
+
+Слайд 4
+Text card number 3 of a carousel about healthy habits, reading "late dinners".
+
+Слайд 5 (финал)
+Closing text card of the carousel, reading "Start with one reason. Not from all three at once."</div>
+
+  <p class="why"><b>Важное ограничение.</b> Meta принимает alt-текст только для <b>изображений</b> —
+  одиночных и слайдов карусели. Для <b>Reels и Stories поля не существует</b>, поэтому туда мы его
+  не отправляем: вместо него в ролик зашиты английские субтитры и слова человека в кадре — а Instagram
+  сам распознаёт речь в видео.</p>
+
+  <h2>5. Что пайплайн уже делает сам</h2>
+  <p>Ничего из этого не нужно повторять руками — оно зашито в генерацию:</p>
+  <table>
+    <tr><td class="ok">✓</td><td>Ключевая фраза в первой строке подписи — заголовок карусели или зацепка для рилса</td></tr>
+    <tr><td class="ok">✓</td><td>Ровно 5 хештегов на пост, своих для каждого типа</td></tr>
+    <tr><td class="ok">✓</td><td>Alt-текст на каждый слайд карусели, по порядку, с номером слайда</td></tr>
+    <tr><td class="ok">✓</td><td>@ник в футере каждого слайда — одно и то же написание везде</td></tr>
+    <tr><td class="ok">✓</td><td>Подпись «translated from…» в конце — источник и повод доверять</td></tr>
+  </table>
+
+  <h2>6. Порядок действий</h2>
+  <table>
+    <tr><td><span class="n">1</span></td><td>Создать аккаунт, сразу выбрать <b>профессиональный</b> (Business)</td></tr>
+    <tr><td><span class="n">2</span></td><td>Вставить имя, ник, био из раздела 1. Аватар — файл <code>brand/avatar.png</code></td></tr>
+    <tr><td><span class="n">3</span></td><td>Заполнить минимум 9 постов, прежде чем подключать автопостинг: пустой профиль отталкивает</td></tr>
+    <tr><td><span class="n">4</span></td><td>Подключить аккаунт в Buffer и создать новый токен — старый отозван</td></tr>
+    <tr><td><span class="n">5</span></td><td>Прислать мне ник и токен — я прогоню проверку и покажу строку для подключения</td></tr>
+  </table>
+
+  <div class="warn" style="margin-top:18px">
+    <b>Одно предупреждение про первый месяц.</b> Никто не находит новый аккаунт по ключевым словам
+    сразу: поля профиля индексируются за дни, а посты — за недели, и только если под ними есть
+    сохранения и просмотры. SEO здесь — множитель к хорошему контенту, а не замена ему. Первые
+    отзывы, собранные из канала, — как раз то, что сохраняют.
+  </div>
+
+  <footer>
+    Файл <code>brand.json</code> в репозитории — источник этих текстов: правится там, попадает
+    в каждый пост без правки кода. Этот документ генерируется из него.
+  </footer>
+</div>
+</body>
+</html>

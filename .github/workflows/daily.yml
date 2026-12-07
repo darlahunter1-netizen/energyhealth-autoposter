@@ -1,0 +1,173 @@
+name: Энергии Здоровья → Instagram
+
+# Two schedules, and the split is what makes "posts arrive by themselves" true.
+#
+# The intake cron is every 15 minutes: Telegram keeps an undelivered update for
+# 24 hours, so a poller that runs rarely loses whatever was posted between two
+# runs. Four polls an hour cost a few seconds each and nothing else.
+#
+# The build cron runs once, four hours before the first slot of the day. It
+# reads whatever intake has collected, renders the Reel, the carousel and the
+# Stories, and either stores them (dry run) or schedules them in Buffer.
+#
+# Everything lives in .health-state.json, which every run commits back. That
+# file is the memory between runs: without it a second run would re-publish the
+# same testimonial and the audience would see it twice.
+
+on:
+  schedule:
+    # every 15 minutes: pick up new channel posts
+    - cron: "*/15 * * * *"
+    # 01:15 UTC = 08:15 Asia/Bangkok: build and schedule today
+    - cron: "15 1 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "what to run"
+        type: choice
+        options: [intake, build, publish]
+        default: intake
+      mode:
+        description: "dry-run or publish (publish needs the confirmation below)"
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
+      confirm:
+        description: "type PUBLISH to allow a real publish"
+        type: string
+        default: ""
+
+permissions:
+  contents: write        # the state file and the media branch
+
+concurrency:
+  group: health-${{ github.event.inputs.job || 'schedule' }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  HEALTH_WORKDIR: ${{ github.workspace }}
+  TELEGRAM_CHANNEL: ${{ vars.HEALTH_TELEGRAM_CHANNEL || '@abouthealthvlg' }}
+  HEALTH_HANDLE: ${{ vars.HEALTH_HANDLE || '@abouthealth.en' }}
+  HEALTH_TZ_OFFSET: ${{ vars.HEALTH_TZ_OFFSET || '7' }}
+  HEALTH_MEDIA_BRANCH: media
+  HEALTH_MEDIA_REPO: ${{ vars.HEALTH_MEDIA_REPO }}
+  # A dry run must still be able to render, upload nothing and report.
+  BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+  BUFFER_ORG_ID: ${{ secrets.BUFFER_ORG_ID }}
+  HEALTH_INSTAGRAM_CHANNEL_ID: ${{ secrets.HEALTH_INSTAGRAM_CHANNEL_ID }}
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+
+jobs:
+  run:
+    name: ${{ github.event.inputs.job || 'scheduled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache the models
+        # Whisper's weights and the Marian translator are the only large things
+        # here; without the cache every run pays two minutes of download.
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/pip
+          key: health-models-whisper-small-marian-v1
+
+      - name: Install
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet \
+            pillow imageio-ffmpeg numpy \
+            faster-whisper "av>=12" \
+            "torch --index-url https://download.pytorch.org/whl/cpu" \
+            transformers sentencepiece
+
+      - name: Install the Buffer CLI
+        run: |
+          npm install --global @bufferapp/cli@2.3.0 --no-audit --no-fund
+          buffer --version
+
+      - name: Prove the channel is readable before doing anything else
+        run: python -m rizhiykot_health.cli doctor
+
+      - name: Check every key against the real services
+        # Reads nothing from a cache and trusts no variable: each line is an API
+        # call. A revoked Buffer token shows up here, before a run spends ten
+        # minutes rendering media nobody can publish.
+        id: preflight
+        continue-on-error: true
+        env:
+          HEALTH_MEDIA_TOKEN: ${{ secrets.HEALTH_MEDIA_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python -m rizhiykot_health.cli preflight | tee /tmp/preflight.txt
+
+      - name: Intake
+        if: github.event.inputs.job == 'intake' || github.event.inputs.job == ''
+        # 55 seconds of long polling per run: cheap enough for every 15 minutes
+        # and long enough that a post is not missed to a race.
+        run: python -m rizhiykot_health.cli watch --rounds 2 --timeout 25
+
+      - name: Build today
+        if: github.event.inputs.job == 'build' || (github.event.inputs.job == '' && github.event.schedule == '15 1 * * *')
+        run: |
+          python -m rizhiykot_health.cli plan --days 1 --start "$(TZ=Asia/Bangkok date +%F)"
+          python -m rizhiykot_health.cli build
+
+      - name: Publish
+        # Three states, decided in one place:
+        #   dry run      - uploads nothing, creates nothing, prints the payloads
+        #   armed        - repository variable HEALTH_LIVE=true; a real publish
+        #   manual       - dispatch with mode=publish AND the word PUBLISH
+        # The scheduled run is a dry run until HEALTH_LIVE is set, so the first
+        # weeks of unattended runs cannot post anything by accident.
+        if: github.event.inputs.job == 'publish' || (github.event.inputs.job == '' && github.event.schedule == '15 1 * * *')
+        env:
+          HEALTH_MEDIA_TOKEN: ${{ secrets.HEALTH_MEDIA_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          CONFIRM: ${{ github.event.inputs.confirm }}
+          MODE: ${{ github.event.inputs.mode }}
+          ARMED: ${{ vars.HEALTH_LIVE }}
+        run: |
+          set -uo pipefail
+          live=false
+          # A manual dispatch has to be unambiguous: mode=publish AND the word.
+          if [ "$MODE" = "publish" ] && [ "$CONFIRM" = "PUBLISH" ]; then live=true; fi
+          # An armed repository never needs the word: the schedule has none.
+          if [ "$ARMED" = "true" ]; then live=true; fi
+
+          if [ "$live" = "true" ]; then
+            # The earlier preflight is continue-on-error so an intake run is
+            # never blocked by a key only publishing needs. This one is the gate.
+            python -m rizhiykot_health.cli preflight || {
+              echo "::error::preflight failed - refusing to publish"; exit 1; }
+            python -m rizhiykot_health.cli publish --upload --confirm PUBLISH
+          else
+            python -m rizhiykot_health.cli publish --upload
+          fi
+
+      - name: Keep the state
+        # Always: a run that failed halfway must still remember which posts it
+        # has already seen, or the next run re-downloads and re-plans them.
+        if: always()
+        run: |
+          git config user.name "health-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -f .health-state.json
+          git diff --cached --quiet || git commit -m "chore: intake state $(date -u +%Y-%m-%dT%H:%M)"
+          git push
+
+      - name: Keep the rendered media for inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-${{ github.run_id }}
+          path: media/
+          if-no-files-found: ignore
+          retention-days: 7

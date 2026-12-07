@@ -1,0 +1,1004 @@
+"""Tests that assert the things that actually broke while building this."""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from rizhiykot_health import (carousel, planner, publish, reel, speech,  # noqa: E402
+                              subtitles, telegram, translate)
+from rizhiykot_health.speech import Sentence as SpeechSentence  # noqa: E402
+from rizhiykot_health.telegram import Post  # noqa: E402
+from rizhiykot_health.config import Config, ConfigError  # noqa: E402
+
+
+# ── translation ─────────────────────────────────────────────────────────────
+def test_a_cached_sentence_is_not_translated_twice():
+    """Every re-render used to re-translate the whole carousel."""
+    cache = {"Спорт казался наказанием": "Sports felt like punishment"}
+    assert translate.translate("Спорт казался наказанием", cache) == "Sports felt like punishment"
+    assert list(cache) == ["Спорт казался наказанием"]
+
+
+def test_lines_stay_one_to_one_so_no_slide_loses_text():
+    """A translation that merges two lines silently drops one from the slide."""
+    cache = {"Первая строка": "First line", "Вторая строка": "Second line"}
+    assert translate.translate_lines(["Первая строка", "Вторая строка"], cache) == [
+        "First line", "Second line"]
+
+
+def test_cyrillic_left_in_the_output_is_caught():
+    assert translate.looks_english("Coffee didn't help")
+    assert not translate.looks_english("Кофе не помогал")
+
+
+# ── subtitles ───────────────────────────────────────────────────────────────
+def test_every_english_word_gets_time_and_the_last_one_ends_with_the_sentence():
+    sentence = speech.Sentence(start=2.0, end=6.0, ru="...", en="coffee did not help at all")
+    words = speech.share_time(sentence)
+    assert len(words) == 6
+    assert words[0].start == pytest.approx(2.0)
+    assert words[-1].end == pytest.approx(6.0)
+    for previous, current in zip(words, words[1:]):
+        assert current.start >= previous.start
+        assert current.end >= current.start
+
+
+def test_a_long_word_gets_more_time_than_a_short_one():
+    sentence = speech.Sentence(start=0.0, end=10.0, ru="...", en="extraordinarily a")
+    long_word, short_word = speech.share_time(sentence)
+    assert (long_word.end - long_word.start) > 4 * (short_word.end - short_word.start)
+
+
+def test_cues_never_run_past_the_chars_or_words_a_phone_can_show():
+    sentence = speech.Sentence(
+        start=0.0, end=12.0, ru="...",
+        en="I could not wake up in the morning for a whole year and coffee never helped me")
+    cues = speech.cues(sentence and [sentence], max_chars=38, max_words=7)
+    for _start, _end, text in cues:
+        assert len(text) <= 38 or len(text.split()) <= 8
+    assert " ".join(text for _s, _e, text in cues).split() == sentence.en.split()
+
+
+def test_a_cue_too_short_to_read_is_merged_instead_of_flashing():
+    sentences = [
+        speech.Sentence(start=0.0, end=0.30, ru="a", en="Yes."),
+        speech.Sentence(start=0.31, end=4.0, ru="b", en="I sleep much better now."),
+    ]
+    cues = speech.cues(sentences, min_seconds=0.45)
+    assert len(cues) == 1
+    assert cues[0][2] == "Yes. I sleep much better now."
+
+
+def test_ass_times_are_libass_time_and_braces_are_neutralised(tmp_path):
+    out = subtitles.build_ass([(1.5, 3.25, "hello {world}")], tmp_path / "a.ass")
+    text = out.read_text(encoding="utf-8")
+    assert "0:00:01.50,0:00:03.25" in text
+    assert "(world)" in text and "{world}" not in text
+
+
+# ── reel geometry ───────────────────────────────────────────────────────────
+def test_a_vertical_clip_is_not_distorted():
+    assert "crop" in reel.crop_filter(1080, 1920)
+    assert "scale=1080:1920" in reel.crop_filter(1080, 1920)
+
+
+def test_a_landscape_clip_is_cropped_from_the_centre_not_stretched():
+    expression = reel.crop_filter(1920, 1080)
+    assert "crop=1080:1920" in expression
+    assert "(iw-1080)/2" in expression
+
+
+# ── carousel layout ─────────────────────────────────────────────────────────
+def test_text_that_cannot_fit_raises_instead_of_shrinking_to_nothing():
+    with pytest.raises(carousel.CarouselError):
+        carousel.fit_text("word " * 400, 900, 300, max_size=80, min_size=40)
+
+
+def test_wrap_never_splits_a_word_that_cannot_fit_on_its_own():
+    font = carousel.find_font(40)
+    lines = carousel.wrap("supercalifragilisticexpialidocious tiny words here", font, 120)
+    assert "supercalifragilisticexpialidocious" in lines
+
+
+def test_a_carousel_has_a_cover_a_closing_and_numbered_slides(tmp_path):
+    post = {"kicker": "Energy", "title": "Five habits",
+            "slides": [{"title": "One", "lines": ["a"]},
+                       {"title": "Two", "lines": ["b"]}],
+            "closing": "Start now", "closing_lines": []}
+    paths = carousel.build(post, tmp_path, handle="@x")
+    assert len(paths) == 4
+    assert all(p.exists() and p.stat().st_size > 8000 for p in paths)
+
+
+# ── publishing ──────────────────────────────────────────────────────────────
+def test_a_carousel_is_a_post_because_instagram_has_no_carousel_type():
+    payload = publish.build_payload(
+        "chan", "text", "2026-12-03T12:00:00.000Z", "carousel",
+        [publish.image("https://a/1.jpg"), publish.image("https://a/2.jpg")])
+    assert payload["metadata"]["instagram"]["type"] == "post"
+
+
+def test_a_reel_must_carry_exactly_one_video():
+    with pytest.raises(publish.PostError):
+        publish.build_payload("c", "t", "2026-12-03T12:00:00.000Z", "reel",
+                              [publish.video("https://a/1.mp4"),
+                               publish.video("https://a/2.mp4")])
+
+
+def test_a_story_is_one_asset_and_never_goes_to_the_feed():
+    payload = publish.build_payload("c", "t", "2026-12-03T09:30:00.000Z", "story",
+                                    [publish.image("https://a/1.jpg")],
+                                    share_to_feed=False)
+    assert payload["metadata"]["instagram"] == {"type": "story", "shouldShareToFeed": False}
+
+
+def test_a_carousel_needs_two_to_ten_slides():
+    with pytest.raises(publish.PostError):
+        publish.build_payload("c", "t", "2026-12-03T12:00:00.000Z", "carousel",
+                              [publish.image("https://a/1.jpg")])
+
+
+def test_local_bangkok_time_becomes_utc():
+    assert publish.schedule_iso("2026-12-03", "12:00", 7) == "2026-12-03T05:00:00.000Z"
+
+
+def test_captions_cap_hashtags_at_five():
+    text = publish.caption("Body", handle="@x", hashtags=list("abcdefg"))
+    assert text.count("#") == 5
+
+
+# ── planning ────────────────────────────────────────────────────────────────
+def _post(mid: int, kind: str, text: str = "") -> telegram.Post:
+    return telegram.Post(message_id=mid, date="0", text=text,
+                         video="v" if kind == "video" else "",
+                         photos=["p"] if kind == "photo" else [])
+
+
+def test_a_source_that_was_already_used_is_never_planned_again():
+    config = Config.from_env({}, workdir=ROOT)
+    posts = [_post(1, "video"), _post(2, "text", "заголовок\n" + "абзац " * 40)]
+    state = {"used": [1, 2], "planned": []}
+    with pytest.raises(planner.PlanError):
+        planner.plan(posts, state, config, days=1, start="2026-12-03")
+
+
+def test_planning_puts_a_reel_at_noon_and_a_carousel_in_the_evening():
+    config = Config.from_env({}, workdir=ROOT)
+    posts = [_post(7, "video"), _post(8, "text", "Заголовок\n" + "Абзац текста. " * 30)]
+    slots = planner.plan(posts, {"used": [], "planned": []}, config, days=1,
+                         start="2026-12-03")
+    roles = {slot.role for slot in slots}
+    assert {"reel", "carousel", "story"} <= roles
+    reel_slot = next(s for s in slots if s.role == "reel")
+    assert reel_slot.time == "12:00"
+    carousel_slot = next(s for s in slots if s.role == "carousel")
+    assert carousel_slot.time == "19:00"
+
+
+def test_state_is_only_marked_used_after_the_media_exists():
+    config = Config.from_env({}, workdir=ROOT)
+    state = {"used": [], "planned": []}
+    slots = planner.plan([_post(9, "video")], state, config, days=1, start="2026-12-03")
+    # nothing committed yet: a crash during rendering must not lose the source
+    assert state["used"] == []
+    planner.commit(state, slots)
+    assert state["used"] == [9]
+
+
+def test_numbered_posts_become_one_slide_per_item():
+    text = ("Пять привычек, которые забирают энергию\n"
+            "1. Телефон в первые полчаса\n2. Кофе на пустой желудок\n"
+            "3. Сидеть весь день\n4. Пропускать завтрак\n"
+            "Начните с одной привычки")
+    outline = planner.split_text_post(text)
+    assert len(outline["slides"]) == 4
+    assert outline["slides"][0]["title"] == "Телефон в первые полчаса"
+    assert outline["closing"] == "Начните с одной привычки"
+
+
+def test_a_post_too_short_for_a_carousel_is_rejected_early():
+    with pytest.raises(planner.PlanError):
+        planner.split_text_post("Привет")
+
+
+# ── telegram ────────────────────────────────────────────────────────────────
+def test_an_edited_channel_post_is_ignored_so_it_is_not_posted_twice():
+    update = {"edited_channel_post": {"chat": {"username": "abouthealthvlg"},
+                                      "message_id": 5, "text": "edit"}}
+    assert telegram.parse_update(update, "@abouthealthvlg") is None
+
+
+def test_a_post_from_another_channel_is_ignored():
+    update = {"channel_post": {"chat": {"username": "someoneelse"},
+                               "message_id": 5, "text": "hi"}}
+    assert telegram.parse_update(update, "@abouthealthvlg") is None
+
+
+def test_a_round_video_counts_as_a_video():
+    update = {"channel_post": {"chat": {"username": "abouthealthvlg"},
+                               "message_id": 5, "video_note": {"file_id": "abc", "duration": 42}}}
+    post = telegram.parse_update(update, "@abouthealthvlg")
+    assert post.kind == "video" and post.duration == 42
+
+
+def test_a_file_over_the_bot_limit_says_to_use_mtproto(tmp_path):
+    with pytest.raises(telegram.TelegramError) as caught:
+        telegram.download_file("token", "file", tmp_path / "x.mp4", size_hint=24_000_000)
+    assert "20 MB" in str(caught.value) and "MTProto" in str(caught.value)
+
+
+# ── config ──────────────────────────────────────────────────────────────────
+def test_publishing_without_a_channel_id_fails_before_touching_the_network():
+    config = Config.from_env({}, workdir=ROOT)
+    with pytest.raises(ConfigError) as caught:
+        config.require_publish()
+    assert "HEALTH_INSTAGRAM_CHANNEL_ID" in str(caught.value)
+
+
+# ── the command line ────────────────────────────────────────────────────────
+def test_check_finds_a_truncated_video_and_does_not_pass_a_folder_of_stubs(tmp_path):
+    """A killed encoder leaves an mp4 that exists and cannot be opened."""
+    from rizhiykot_health import cli
+
+    media = tmp_path / "media" / "2026-12-10" / "reel"
+    media.mkdir(parents=True)
+    (media / "reel.mp4").write_bytes(b"\x00" * 9000)
+    config = Config.from_env({}, workdir=tmp_path)
+    assert cli.cmd_check(config, None) == 1
+
+
+def test_publish_refuses_to_run_without_a_channel_id(tmp_path):
+    from rizhiykot_health import cli
+
+    config = Config.from_env({}, workdir=tmp_path)
+    with pytest.raises(ConfigError):
+        config.require_publish()
+
+
+def test_a_dry_publish_writes_nothing_to_the_network():
+    payload = publish.build_payload("c", "t", "2026-12-03T12:00:00.000Z", "story",
+                                    [publish.image("https://a/1.jpg")],
+                                    share_to_feed=False)
+    assert publish.send(Config.from_env({}), payload, dry_run=True).startswith("dry-run:")
+
+
+# ── the source turned out to be a forum, not a channel ──────────────────────
+def test_a_forum_message_is_read_like_a_channel_post():
+    """/abouthealthvlg is a supergroup with topics; posts arrive as `message`."""
+    update = {"message": {"chat": {"username": "abouthealthvlg", "type": "supergroup"},
+                          "message_id": 44, "message_thread_id": 7,
+                          "text": "Пять привычек"}}
+    post = telegram.parse_update(update, "@abouthealthvlg")
+    assert post is not None
+    assert post.message_id == 44
+    assert post.thread_id == 7
+    assert post.kind == "text"
+
+
+def test_a_video_sent_as_a_document_still_counts_as_a_video():
+    update = {"message": {"chat": {"username": "abouthealthvlg"},
+                          "message_id": 45,
+                          "document": {"file_id": "doc1", "mime_type": "video/mp4"}}}
+    post = telegram.parse_update(update, "@abouthealthvlg")
+    assert post.kind == "video" and post.video == "doc1"
+
+
+def test_the_bots_own_messages_are_never_source_material():
+    update = {"message": {"chat": {"username": "abouthealthvlg"}, "message_id": 46,
+                          "from": {"is_bot": True}, "text": "posted by the bot"}}
+    assert telegram.parse_update(update, "@abouthealthvlg") is None
+
+
+# ── a Telegram Desktop export, the route that needs no api_id ───────────────
+def test_the_text_field_of_an_export_is_a_list_not_a_string():
+    """The trap: with any formatting, `text` is a list of parts.
+
+    A reader that treats it as a string silently produces "text" or one
+    character, and every translated post comes out empty.
+    """
+    from rizhiykot_health import export
+
+    assert export._flatten([{"type": "bold", "text": "Пять привычек"}, "\n", "хвост"]) == \
+        "Пять привычек\nхвост"
+    assert export._flatten("простая строка") == "простая строка"
+    assert export._flatten(None) == ""
+
+
+def test_an_export_folder_becomes_the_same_inbox_the_bot_writes(tmp_path):
+    from rizhiykot_health import export
+
+    source = tmp_path / "export"
+    (source / "video_files").mkdir(parents=True)
+    (source / "video_files" / "clip.mp4").write_bytes(b"\x00" * 4000)
+    (source / "result.json").write_text(json.dumps({
+        "name": "x", "type": "public_supergroup",
+        "messages": [
+            {"id": 11, "type": "message", "text": [{"type": "bold", "text": "Заголовок"}, "\nтело"]},
+            {"id": 12, "type": "message", "text": "отзыв", "file": "video_files/clip.mp4",
+             "media_type": "video_file"},
+            {"id": 13, "type": "service", "action": "topic_created"},
+        ],
+    }, ensure_ascii=False), encoding="utf-8")
+
+    inbox = tmp_path / "inbox"
+    report = export.import_folder(source, inbox)
+    assert report["texts"] == 2
+    assert report["videos"] == 1
+    assert (inbox / "11" / "text.txt").read_text(encoding="utf-8") == "Заголовок\nтело"
+    assert (inbox / "12" / "raw.mp4").stat().st_size == 4000
+    assert not (inbox / "13").exists(), "a service message is not a post"
+
+
+def test_importing_the_same_export_twice_does_not_duplicate_a_video(tmp_path):
+    from rizhiykot_health import export
+
+    source = tmp_path / "export"
+    (source / "video_files").mkdir(parents=True)
+    (source / "video_files" / "clip.mp4").write_bytes(b"\x00" * 4000)
+    (source / "result.json").write_text(json.dumps({"messages": [
+        {"id": 12, "type": "message", "text": "отзыв", "file": "video_files/clip.mp4",
+         "media_type": "video_file"}]}, ensure_ascii=False), encoding="utf-8")
+    inbox = tmp_path / "inbox"
+    export.import_folder(source, inbox)
+    second = export.import_folder(source, inbox)
+    assert second["skipped"] == 1
+
+
+def test_a_folder_without_result_json_says_what_to_do():
+    from rizhiykot_health import export
+
+    with pytest.raises(export.ExportError) as caught:
+        export.read_result(Path("/nonexistent/result.json"))
+    assert "Telegram Desktop" in str(caught.value)
+
+
+# ── translation under load, which is when it actually broke ─────────────────
+def test_a_throttled_translation_raises_instead_of_shipping_half_a_post(monkeypatch):
+    """Google answered 429 mid-carousel and the post went out untranslated."""
+    from rizhiykot_health import translate
+
+    def always_429(*args, **kwargs):
+        raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+
+    monkeypatch.setattr(translate, "_google", always_429)
+    monkeypatch.setattr(translate.time, "sleep", lambda *_a: None)
+    # The fallback service is a real network call; this test is about what
+    # happens when *nothing* answers, so it has to fail too.
+    monkeypatch.setattr(translate, "_mymemory",
+                        lambda *_a, **_k: (_ for _ in ()).throw(
+                            translate.TranslateError("quota exceeded")))
+    monkeypatch.setattr(translate, "_mt",
+                        lambda *_a, **_k: (_ for _ in ()).throw(
+                            translate.TranslateError("no model")))
+    with pytest.raises(translate.TranslateError) as caught:
+        translate.translate("Спорт казался наказанием")
+    assert "429" in str(caught.value) or "throttl" in str(caught.value)
+
+
+def test_a_single_429_is_retried_and_then_succeeds(monkeypatch):
+    from rizhiykot_health import translate
+
+    calls = {"n": 0}
+
+    def flaky(text, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+        return "sports seemed like a punishment"
+
+    monkeypatch.setattr(translate, "_google", flaky)
+    monkeypatch.setattr(translate.time, "sleep", lambda *_a: None)
+    assert translate.translate("Спорт казался наказанием") == "sports seemed like a punishment"
+    assert calls["n"] == 2
+
+
+def test_whisper_quality_translation_is_not_used_without_being_asked_for():
+    """Its output for this sentence was "the fight seemed to be punished"."""
+    import inspect
+
+    default = inspect.signature(speech.make_subtitles).parameters["whisper_fallback"].default
+    assert default is False
+
+
+# ── intake: posts arrive on their own ────────────────────────────────────────
+
+def _update(uid: int, chat: str = "abouthealthvlg", *, message_id: int = 1,
+            text: str = "", video: bool = False) -> dict:
+    message = {"message_id": message_id, "date": "1766000000",
+               "chat": {"id": -1002376914140, "username": chat, "type": "supergroup"}}
+    if text:
+        message["text"] = text
+    if video:
+        message["video"] = {"file_id": "FILE-ID", "duration": 26, "file_size": 9_000_000}
+    return {"update_id": uid, "message": message}
+
+
+def _fake_api(monkeypatch, telegram, batches):
+    """getUpdates that hands out canned batches, then blocks nothing."""
+    seen = {"n": 0}
+
+    def fake_call(token, method, params=None, timeout=60):
+        assert method == "getUpdates"
+        index = seen["n"]
+        seen["n"] += 1
+        return batches[index] if index < len(batches) else []
+
+    monkeypatch.setattr(telegram, "_call", fake_call)
+    return seen
+
+
+def test_a_new_channel_post_is_queued_without_anyone_asking(monkeypatch, tmp_path):
+    from rizhiykot_health import intake, telegram
+
+    state = {"used": [], "planned": []}
+    _fake_api(monkeypatch, telegram, [[_update(1, message_id=501,
+                                               text="Пять привычек, которые крадут энергию")]])
+    report = intake.poll(Config.from_env({"TELEGRAM_BOT_TOKEN": "1:abc"}, workdir=tmp_path), state,
+                            rounds=1, timeout=1)
+
+    assert report.new_posts == 1
+    pending = state["tg"]["pending"]
+    assert [p["message_id"] for p in pending] == [501]
+    assert "энергию" in pending[0]["text"]
+    assert state["tg"]["offset"] == 2, "the update must be acknowledged before anything else"
+
+
+def test_the_same_post_delivered_twice_is_queued_once(monkeypatch, tmp_path):
+    """Telegram redelivers anything it did not get an acknowledgement for."""
+    from rizhiykot_health import intake, telegram
+
+    state = {"used": [], "planned": []}
+    batch = [_update(1, message_id=502, text="Тест")]
+    _fake_api(monkeypatch, telegram, [batch, batch])
+    config = Config.from_env({"TELEGRAM_BOT_TOKEN": "1:abc"}, workdir=tmp_path)
+    intake.poll(config, state, rounds=1, timeout=1)
+    intake.poll(config, state, rounds=1, timeout=1)
+
+    assert len(state["tg"]["pending"]) == 1
+    assert len(state["tg"]["seen"]) == 1
+
+
+def test_a_post_that_was_already_published_is_not_queued_again(monkeypatch, tmp_path):
+    from rizhiykot_health import intake, telegram
+
+    state = {"used": [503], "planned": []}
+    _fake_api(monkeypatch, telegram, [[_update(1, message_id=503, text="Старое")]])
+    report = intake.poll(Config.from_env({"TELEGRAM_BOT_TOKEN": "1:abc"}, workdir=tmp_path), state,
+                            rounds=1, timeout=1)
+
+    assert report.new_posts == 0
+    assert state["tg"]["pending"] == []
+
+
+def test_posts_from_another_chat_are_ignored(monkeypatch, tmp_path):
+    from rizhiykot_health import intake, telegram
+
+    state = {"used": [], "planned": []}
+    _fake_api(monkeypatch, telegram, [[_update(1, chat="some_other_channel", message_id=504,
+                                               text="чужой пост")]])
+    report = intake.poll(Config.from_env({"TELEGRAM_BOT_TOKEN": "1:abc"}, workdir=tmp_path), state,
+                            rounds=1, timeout=1)
+
+    assert report.new_posts == 0
+
+
+def test_a_queued_video_is_downloaded_once_and_then_reused(monkeypatch, tmp_path):
+    from rizhiykot_health import intake, telegram
+
+    state = {"used": [], "planned": []}
+    _fake_api(monkeypatch, telegram, [[_update(1, message_id=505, video=True)]])
+    calls = []
+
+    def fake_download(token, file_id, out, size_hint=0):
+        calls.append(file_id)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"x" * 5000)
+        return out
+
+    monkeypatch.setattr(telegram, "download_file", fake_download)
+    config = Config.from_env({"TELEGRAM_BOT_TOKEN": "1:abc"}, workdir=tmp_path)
+    intake.poll(config, state, rounds=1, timeout=1)
+    intake.poll(config, state, rounds=1, timeout=1)
+
+    assert calls == ["FILE-ID"], "a video already on disk must not be fetched again"
+    assert (tmp_path / "content" / "inbox" / "505" / "raw.mp4").stat().st_size == 5000
+
+
+def test_a_video_over_the_bot_limit_leaves_the_queue_instead_of_retrying_forever(monkeypatch, tmp_path):
+    from rizhiykot_health import intake, telegram
+
+    state = {"used": [], "planned": []}
+    _fake_api(monkeypatch, telegram, [[_update(1, message_id=506, video=True)]])
+
+    def too_big(*args, **kwargs):
+        raise telegram.TelegramError("file is 44.0 MB; the Bot API serves at most 20 MB.")
+
+    monkeypatch.setattr(telegram, "download_file", too_big)
+    config = Config.from_env({"TELEGRAM_BOT_TOKEN": "1:abc"}, workdir=tmp_path)
+    report = intake.poll(config, state, rounds=1, timeout=1)
+
+    assert state["tg"]["pending"] == [], "it can never succeed, so it must not stay queued"
+    assert report.skipped and "20 MB" in report.skipped[0]
+
+
+def test_an_export_dropped_in_the_inbox_joins_the_same_queue(tmp_path):
+    from rizhiykot_health import intake
+
+    inbox = tmp_path / "content" / "inbox"
+    (inbox / "777").mkdir(parents=True)
+    (inbox / "777" / "text.txt").write_text("Текст из экспорта", encoding="utf-8")
+    state = {"used": [], "planned": []}
+
+    assert intake.queue_from_inbox(Config.from_env({}, workdir=tmp_path), state) == 1
+    assert intake.queue_from_inbox(Config.from_env({}, workdir=tmp_path), state) == 0
+    posts = intake.posts_from_state(state)
+    assert posts[0].message_id == 777 and posts[0].text.startswith("Текст")
+
+
+def test_a_published_post_leaves_the_queue_and_is_never_planned_twice(tmp_path):
+    from rizhiykot_health import intake, planner
+
+    state = {"used": [], "planned": []}
+    intake.queue_post(state, Post(message_id=801, date="0", text="a" * 120))
+    config = Config.from_env({}, workdir=tmp_path)
+    slots = planner.plan(intake.posts_from_state(state), state, config, days=1,
+                         start="2026-12-20")
+    assert slots
+
+    intake.mark_used(state, [slot.source_id for slot in slots])
+    assert state["tg"]["pending"] == []
+    assert 801 in state["used"]
+
+    fresh = [p for p in intake.posts_from_state(state) if p.message_id not in state["used"]]
+    assert fresh == []
+
+
+# ── build: three stories are three different pictures ───────────────────────
+
+def test_three_stories_from_one_video_do_not_collide_on_disk(tmp_path, monkeypatch):
+    from rizhiykot_health import build, planner, reel
+
+    inbox = tmp_path / "content" / "inbox" / "42"
+    inbox.mkdir(parents=True)
+    (inbox / "raw.mp4").write_bytes(b"x" * 4000)
+    state = {"used": [], "planned": []}
+    from rizhiykot_health.intake import queue_post
+    queue_post(state, Post(message_id=42, date="0", text=""))
+
+    calls = []
+
+    def fake_probe(path):
+        return 30.0, 1080, 1920
+
+    def fake_cut(path):
+        return 0.0, 0.0
+
+    def fake_cover(source, out, at=1.5, title="", kicker=""):
+        calls.append((round(at, 1), kicker, title))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"jpg" + bytes([len(calls)]))
+        return out
+
+    config = Config.from_env({}, workdir=tmp_path)
+    slots = [planner.Slot("2026-12-20", time, "story", 42)
+             for time in config.story_slots]
+    monkeypatch.setattr(reel, "probe", fake_probe)
+    monkeypatch.setattr(reel, "cover", fake_cover)
+    monkeypatch.setattr(build.speech, "make_subtitles", lambda *a, **k: [
+        SpeechSentence(0.0, 2.0, "у меня болит спина", "my back hurts all the time"),
+        SpeechSentence(2.0, 4.0, "я стал больше ходить", "I started walking every day"),
+        SpeechSentence(4.0, 6.0, "и энергия вернулась", "and my energy came back"),
+    ])
+
+    built = build.build_day(config, slots, model="small")
+
+    files = [item.media[0] for item in built if item.media]
+    assert len(files) == 3
+    assert len(set(files)) == 3, "every story must write its own file"
+    assert len(set(calls)) == 3, "frame and line have to differ between slots"
+    assert files[0].parent != files[1].parent
+
+
+def test_a_slot_with_a_reserved_word_in_its_extra_round_trips(tmp_path):
+    """`Slot(**item)` died on `{"from": "reel"}` - a file the planner wrote itself."""
+    slot = planner.Slot("2026-12-20", "09:30", "story", 42, extra={"from": "reel"})
+    path = tmp_path / "slots.json"
+    path.write_text(json.dumps([slot.as_dict()], ensure_ascii=False), encoding="utf-8")
+
+    read = [planner.Slot.from_dict(item) for item in json.loads(path.read_text(encoding="utf-8"))]
+    assert read[0].extra == {"from": "reel"} and read[0].source_id == 42
+
+
+def test_a_throttled_google_still_produces_english(monkeypatch):
+    """All three Google hosts answering 429 must not stop the post.
+
+    That is what happened on a shared runner: the address was throttled by IP,
+    so host rotation could not help, and every slot of the day failed.
+    """
+    import urllib.error
+
+    from rizhiykot_health import translate as module
+
+    def throttled(*args, **kwargs):
+        raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+
+    monkeypatch.setattr(module, "_google", throttled)
+    # The local model is the tier before the web service; this test is about
+    # the last one still answering, so both earlier tiers have to fail.
+    monkeypatch.setattr(module, "_mt", lambda text, **kw: (_ for _ in ()).throw(
+        module.TranslateError("no model on this machine")))
+    monkeypatch.setattr(module, "_mymemory",
+                        lambda text, **kw: "Sports seemed like a punishment.")
+    monkeypatch.setattr(module.time, "sleep", lambda *_: None)
+
+    out = module.translate("Спорт казался наказанием.", {})
+    assert out == "Sports seemed like a punishment."
+    assert module.looks_english(out)
+
+
+def test_a_fallback_that_echoes_russian_is_not_a_translation(monkeypatch):
+    """MyMemory returns the input with a quota message; that must raise."""
+    from rizhiykot_health import translate as module
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def read(self):
+            return json.dumps(self.payload).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    payload = {"responseStatus": 200,
+               "responseData": {"translatedText": "Спорт казался наказанием."}}
+    monkeypatch.setattr(module.urllib.request, "urlopen",
+                        lambda *a, **k: FakeResponse(payload))
+    with pytest.raises(module.TranslateError):
+        module._mymemory("Спорт казался наказанием.")
+
+
+def test_text_that_is_already_english_is_not_sent_to_a_translator(monkeypatch):
+    """The carousel's own closing line cost the whole post under throttling."""
+    from rizhiykot_health import translate as module
+
+    def explode(*args, **kwargs):
+        raise AssertionError("english must not reach the network")
+
+    monkeypatch.setattr(module, "_google", explode)
+    monkeypatch.setattr(module, "_mymemory", explode)
+    monkeypatch.setattr(module, "_mt", explode)
+    cache: dict[str, str] = {}
+
+    assert module.translate("Save this for later", cache) == "Save this for later"
+    assert cache["Save this for later"] == "Save this for later"
+
+
+def test_a_pinned_phrase_comes_from_the_glossary_not_from_a_model(monkeypatch):
+    """Bare slide nouns are where every general engine fails."""
+    from rizhiykot_health import translate as module
+
+    called = []
+    monkeypatch.setattr(module, "_google", lambda *a, **k: called.append("google") or "x")
+    monkeypatch.setattr(module, "_mt", lambda *a, **k: called.append("mt") or "x")
+    monkeypatch.setattr(module, "_mymemory", lambda *a, **k: called.append("mm") or "x")
+
+    cache: dict[str, str] = {}
+    assert module.translate("Недосып.", cache) == "not enough sleep"
+    assert called == [], "a pinned phrase must not reach the network at all"
+
+
+def test_the_local_model_carries_a_sentence_when_google_is_throttled(monkeypatch):
+    import urllib.error
+
+    from rizhiykot_health import translate as module
+
+    def throttled(*args, **kwargs):
+        raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+
+    monkeypatch.setattr(module, "_google", throttled)
+    monkeypatch.setattr(module.time, "sleep", lambda *_: None)
+    monkeypatch.setattr(module, "_mt",
+                        lambda text, **kw: "A month later, I had energy I had not had in years.")
+    monkeypatch.setattr(module, "_mymemory",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("not needed")))
+
+    out = module.translate("Через месяц у меня появилась энергия, которой не было годами.", {})
+    assert out.startswith("A month later")
+
+
+def test_editing_the_glossary_overrides_a_cached_translation():
+    """The cache must not make the owner's own file powerless."""
+    from rizhiykot_health import translate as module
+
+    cache = {"Телефон утром": "Phone call in the morning"}   # an old, wrong one
+    assert module.translate("Телефон утром", cache) == \
+        "phone first thing in the morning"
+    assert cache["Телефон утром"] == "phone first thing in the morning"
+
+
+# ── preflight: a green run must mean something ──────────────────────────────
+
+def _preflight_config(**env):
+    base = {"TELEGRAM_BOT_TOKEN": "1:abc", "BUFFER_API_KEY": "key",
+            "TELEGRAM_CHANNEL": "@abouthealthvlg"}
+    base.update(env)
+    return Config.from_env(base, workdir=Path("/tmp"))
+
+
+def test_preflight_reports_a_revoked_buffer_key_instead_of_dying(monkeypatch):
+    """The exact state this project was handed: a token that no longer works."""
+    from rizhiykot_health import buffer, preflight
+
+    monkeypatch.setattr(preflight.shutil, "which", lambda name: "/usr/bin/buffer")
+    monkeypatch.setattr(buffer, "first_organization",
+                        lambda key: (_ for _ in ()).throw(
+                            buffer.BufferError('{"error":"AUTH_ERROR",'
+                                               '"message":"Access token is not valid"}')))
+    checks = preflight.check_buffer(_preflight_config())
+    assert checks[0].state == preflight.FAIL
+    assert "revoked" in checks[0].detail
+
+
+def test_preflight_says_when_no_instagram_account_is_connected(monkeypatch):
+    from rizhiykot_health import buffer, preflight
+
+    monkeypatch.setattr(preflight.shutil, "which", lambda name: "/usr/bin/buffer")
+    monkeypatch.setattr(buffer, "first_organization", lambda key: "org-1")
+    monkeypatch.setattr(buffer, "list_channels", lambda key, org: [
+        buffer.Channel(id="c1", name="Rizhiy Kot", service="instagram"),
+    ])
+    checks = preflight.check_buffer(_preflight_config(HEALTH_INSTAGRAM_CHANNEL_ID=""))
+    instagram = [c for c in checks if c.name == "instagram channel"][0]
+    assert instagram.state == preflight.WARN, "one account exists; it is picked by handle"
+
+    monkeypatch.setattr(buffer, "list_channels", lambda key, org: [])
+    checks = preflight.check_buffer(_preflight_config(HEALTH_INSTAGRAM_CHANNEL_ID=""))
+    assert [c for c in checks if c.name == "instagram channel"][0].state == preflight.FAIL
+
+
+def test_preflight_refuses_a_channel_id_that_is_not_instagram(monkeypatch):
+    from rizhiykot_health import buffer, preflight
+
+    monkeypatch.setattr(preflight.shutil, "which", lambda name: "/usr/bin/buffer")
+    monkeypatch.setattr(buffer, "first_organization", lambda key: "org-1")
+    monkeypatch.setattr(buffer, "list_channels", lambda key, org: [
+        buffer.Channel(id="tw-1", name="Kot", service="twitter"),
+    ])
+    checks = preflight.check_buffer(
+        _preflight_config(HEALTH_INSTAGRAM_CHANNEL_ID="tw-1"))
+    assert [c for c in checks if c.name == "instagram channel"][0].state == preflight.FAIL
+
+
+def test_telegram_checks_pass_only_for_an_administrator_bot(monkeypatch):
+    from rizhiykot_health import preflight, telegram
+
+    def fake_call(token, method, params=None, timeout=60):
+        if method == "getMe":
+            return {"username": "publuckbot", "first_name": "бот"}
+        if method == "getChat":
+            return {"id": -100, "type": "supergroup", "title": "Энергии Здоровья",
+                    "is_forum": True}
+        return {"status": "member"}
+
+    monkeypatch.setattr(telegram, "_call", fake_call)
+    checks = preflight.check_telegram(_preflight_config())
+    rights = [c for c in checks if c.name == "bot rights"][0]
+    assert rights.state == preflight.FAIL, "a plain member receives almost nothing"
+
+    monkeypatch.setattr(telegram, "_call",
+                        lambda t, m, p=None, timeout=60: (
+                            {"username": "b"} if m == "getMe"
+                            else {"id": -100, "type": "supergroup", "title": "x"}
+                            if m == "getChat" else {"status": "administrator"}))
+    checks = preflight.check_telegram(_preflight_config())
+    assert [c for c in checks if c.name == "bot rights"][0].state == preflight.OK
+
+
+def test_an_imported_testimonial_is_a_video_not_a_text_post(tmp_path):
+    """An export gives a clip a caption and no file_id - it looked like text.
+
+    That bug sent a testimonial to the carousel slot and left the Reel, the one
+    post the account exists for, unbuilt.
+    """
+    from rizhiykot_health import intake, planner
+
+    inbox = tmp_path / "content" / "inbox" / "3"
+    inbox.mkdir(parents=True)
+    (inbox / "text.txt").write_text("Меня зовут Ольга, мне 41 год. " * 4, encoding="utf-8")
+    (inbox / "raw.mp4").write_bytes(b"x" * 5000)
+    state = {"used": [], "planned": []}
+    config = Config.from_env({}, workdir=tmp_path)
+
+    intake.queue_from_inbox(config, state)
+    posts = intake.posts_from_state(state)
+    assert posts[0].kind == "video"
+
+    slots = planner.plan(posts, state, config, days=1, start="2026-12-22")
+    assert {slot.role for slot in slots} == {"reel", "story"}
+
+
+def test_a_confident_mistranslation_is_refused_not_published(monkeypatch):
+    """'мне 41 год' came back as 'my sentence is one year' and went to a Reel."""
+    from rizhiykot_health import translate as module
+
+    monkeypatch.setattr(module, "_google",
+                        lambda *a, **k: "My name is Olga, my sentence is one year.")
+    # A sentence that is NOT pinned in the glossary: the point is what happens
+    # to unfamiliar text when an engine answers confidently and wrongly.
+    with pytest.raises(module.TranslateError) as caught:
+        module.translate("Ей было тридцать два года, и она очень устала.", {})
+    assert "glossary" in str(caught.value)
+
+
+def test_russian_left_in_the_output_is_caught_by_the_guard():
+    from rizhiykot_health.translate import is_suspect
+
+    assert is_suspect("In the morning I drink coffee") == "", "a good line passes"
+    assert is_suspect("Всё хорошо"), "Russian in the output is never publishable"
+    assert is_suspect("My name is Olga, my sentence is one year."), "the age trap"
+    assert is_suspect("Shortfall")
+
+
+def test_one_untranslatable_line_does_not_cost_the_whole_carousel(monkeypatch):
+    from rizhiykot_health import translate as module
+
+    def flaky(text, cache=None, **kwargs):
+        if text.strip() == "Недосып":
+            raise module.TranslateError("no engine could translate it alone")
+        return "A good line"
+
+    monkeypatch.setattr(module, "translate", flaky)
+    cache: dict[str, str] = {}
+    out = module.translate_lines(["Причина первая.", "Недосып", "Причина вторая."], cache)
+    assert len(out) == 3 and all(out), "each line keeps its own slot"
+
+
+def test_a_short_fragment_is_joined_to_its_neighbour_before_translation():
+    """Whisper splits on pauses; "мне" + "41 год" alone translate to nonsense."""
+    from rizhiykot_health.speech import Sentence as S
+    from rizhiykot_health.translate import merge_fragments
+
+    sentences = [S(0.0, 2.0, "Меня зовут Ольга"), S(2.0, 3.0, "мне"),
+                 S(3.0, 5.0, "41 год"), S(5.0, 9.0, "и я очень сильно устала за год")]
+    merged = merge_fragments(sentences)
+
+    assert [m.ru for m in merged] == ["Меня зовут Ольга мне 41 год",
+                                      "и я очень сильно устала за год"]
+    assert merged[0].start == 0.0 and merged[0].end == 5.0, "timings must span both"
+
+
+def test_a_complete_short_sentence_is_not_glued_to_the_previous_one():
+    """"Спорт казался наказанием." is three words but a whole thought."""
+    from rizhiykot_health.speech import Sentence as S
+    from rizhiykot_health.translate import merge_fragments
+
+    paused = [S(0.0, 3.0, "Год назад я просыпалась разбитой."),
+              S(3.0, 5.0, "Спорт казался наказанием.")]
+    assert [m.ru for m in merge_fragments(paused)] == [
+        "Год назад я просыпалась разбитой.", "Спорт казался наказанием."]
+
+    cut = [S(0.0, 2.0, "Меня зовут Ольга,"), S(2.0, 3.0, "мне"), S(3.0, 4.0, "41 год.")]
+    assert [m.ru for m in merge_fragments(cut)] == ["Меня зовут Ольга, мне 41 год."]
+
+
+# ── SEO: the words search actually reads ────────────────────────────────────
+
+def test_the_profile_fits_the_limits_the_app_enforces():
+    from rizhiykot_health import brand as module
+
+    profile = module.profile(module.load())
+    assert profile["problems"] == [], profile["problems"]
+    assert len(profile["name"]) <= 30
+    assert len(profile["bio"]) <= 150
+    assert "#" not in profile["bio"]
+
+
+def test_a_sixth_hashtag_is_dropped_instead_of_failing_the_post():
+    """Instagram capped posts at five tags in December 2025 and rejects more."""
+    from rizhiykot_health import brand as module
+
+    assert len(module.hashtags(module.load(), "reel")) <= 5
+    fat = {"hashtags": {"reel": [f"#tag{i}" for i in range(9)]}}
+    assert len(module.hashtags(fat, "reel")) == 5
+
+
+def test_every_slide_of_a_carousel_gets_its_own_alt_text():
+    """Meta accepts alt text per carousel child; that is where the words go."""
+    from rizhiykot_health import brand as module
+
+    brand = module.load()
+    alts = module.alt_text(brand, "carousel_slide", "Sleep is the first habit", index=2)
+    assert "Sleep is the first habit" in alts
+    assert "2" in alts, "the slide's position belongs in the description"
+    assert len(alts) <= module.MAX_ALT
+
+
+def test_alt_text_is_a_sentence_not_a_keyword_list():
+    from rizhiykot_health import brand as module
+
+    alts = module.alt_text(module.load(), "carousel_cover", "Five habits that steal your energy")
+    assert alts.endswith(".") and "carousel" in alts.lower()
+    assert "  " not in alts
+
+
+def test_the_caption_leads_with_the_words_someone_would_search():
+    from rizhiykot_health import publish
+
+    text = publish.caption("One real story about getting your energy back: I used to wake up tired.",
+                           source_note="", handle="@abouthealth.en",
+                           hashtags=["#healthyhabits", "#energyboost"], hook="")
+    assert text.splitlines()[0].startswith("One real story")
+
+
+def test_a_reel_sends_no_alt_text_because_meta_has_nowhere_to_put_it():
+    from rizhiykot_health import publish
+
+    asset = publish.video("https://example.com/a.mp4")
+    assert "metadata" not in asset["video"]
+    picture = publish.image("https://example.com/a.jpg", alt="A cream text card reading Five habits.")
+    assert picture["image"]["metadata"]["altText"].startswith("A cream text card")
+
+
+# ── the repository a stranger clones actually works ─────────────────────────
+
+def test_the_workflow_needs_no_secret_that_does_not_exist():
+    """A workflow referring to a missing secret fails only at run time.
+
+    This walks every `secrets.X` and `vars.X` in both workflows and checks that
+    the setup document names each one, so a copy of the repository cannot look
+    complete and then die on its first scheduled run.
+    """
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    setup = (root / "SETUP.md").read_text(encoding="utf-8")
+    workflows = list((root / ".github" / "workflows").glob("*.yml"))
+    assert workflows
+
+    referenced: set[str] = set()
+    for path in workflows:
+        text = path.read_text(encoding="utf-8")
+        referenced |= set(re.findall(r"secrets\.([A-Z0-9_]+)", text))
+        referenced |= set(re.findall(r"vars\.([A-Z0-9_]+)", text))
+    referenced.discard("GITHUB_TOKEN")
+
+    missing = sorted(name for name in referenced if name not in setup)
+    assert not missing, f"undocumented in SETUP.md: {missing}"
+
+
+def test_a_sixth_hashtag_can_never_reach_the_payload():
+    """Instagram rejects a post with six tags; the caption is the only place it
+    could sneak in, so the caption is what gets checked."""
+    from rizhiykot_health import publish
+
+    text = publish.caption("Copy", handle="@abouthealth.en",
+                           hashtags=[f"#tag{i}" for i in range(9)])
+    assert len([word for word in text.split() if word.startswith("#")]) == 5
+
+
+def test_media_can_live_in_its_own_public_repository(monkeypatch):
+    """A private code repo serves raw files only with a token Meta cannot send."""
+    from rizhiykot_health import media
+
+    env = {"GITHUB_REPOSITORY": "me/private-code",
+           "HEALTH_MEDIA_REPO": "me/public-media",
+           "HEALTH_MEDIA_TOKEN": "t"}
+    repo = media.Repo.from_env(env)
+    assert repo.repo == "me/public-media", "the media branch decides the URL"
+    assert media.url(repo, "media/x.jpg").startswith(
+        "https://raw.githubusercontent.com/me/public-media/media/")
+
+    same = media.Repo.from_env({"GITHUB_REPOSITORY": "me/code", "HEALTH_MEDIA_TOKEN": "t"})
+    assert same.repo == "me/code", "no override means media lives beside the code"

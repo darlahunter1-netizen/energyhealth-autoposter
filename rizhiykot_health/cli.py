@@ -1,0 +1,361 @@
+"""The command line: one verb per thing that can happen.
+
+    preflight check every key for real: telegram, buffer, instagram, media
+    watch    sit on the channel and pick up every new post, automatically
+    doctor   print why posts are or are not arriving, from the API itself
+    import   take material from an update dump or a Desktop export
+    plan     decide what goes out and when (writes queue.json)
+    build    render every planned post into media/<date>/
+    publish  hand the built media to Buffer (dry run unless told otherwise)
+    check    verify media and the queue without touching the network
+
+Every command is safe to run twice. That is not a nicety: the daily job runs on
+a schedule, and a rerun after a failure is the normal case, not the exception.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import build, intake, media, planner, preflight, publish, telegram
+from .config import Config, ConfigError
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _config(args) -> Config:
+    """Settings from the real environment.
+
+    `from_env({})` would have read an empty dict and every setting would have
+    looked missing - in a workflow that reads like "the secret is not set".
+    Passing None is what makes it read os.environ.
+    """
+    return Config.from_env(None, workdir=Path(args.workdir) if args.workdir else None)
+
+
+def _state(config: Config) -> tuple[dict, Path]:
+    path = config.paths()["state"]
+    return planner.load_state(path), path
+
+
+def cmd_watch(config: Config, args) -> int:
+    """The unattended path: new posts in the channel become material here.
+
+    Everything lives in `.health-state.json`, which the daily workflow commits
+    back to the repo - that is the memory between two runs, and the reason a
+    post is never picked up twice.
+    """
+    config.require_telegram_token()
+    state, path = _state(config)
+    report = intake.poll(config, state,
+                         rounds=args.rounds, timeout=args.timeout,
+                         save=lambda st: planner.save_state(path, st))
+    planner.save_state(path, state)
+    print(f"intake: {report.summary()}")
+    for line in report.skipped:
+        print(f"  skipped: {line}")
+    for line in report.errors:
+        print(f"  error: {line}")
+    queued = len(intake.tg_state(state)["pending"])
+    print(f"queue: {queued} post(s) waiting to be built")
+    if report.errors:
+        return 1
+    return 0
+
+
+def cmd_preflight(config: Config, args) -> int:
+    """Every key, checked by calling the service, not by reading a variable."""
+    checks, ready = preflight.run(config)
+    for check in checks:
+        print(check.line())
+    print()
+    if ready:
+        print("READY: everything a real publish needs answers.")
+        return 0
+    print("NOT READY: fix the [FAIL] lines above. Everything else is fine.")
+    return 1
+
+
+def cmd_doctor(config: Config, args) -> int:
+    config.require_telegram_token()
+    state, _ = _state(config)
+    for line in intake.diagnose(config, state):
+        print(line)
+    return 0
+
+
+def cmd_import(config: Config, args) -> int:
+    """Fetch new posts from the channel into content/inbox/<id>/."""
+    token = args.bot_token or ""
+    if not token and not args.mtproto:
+        raise ConfigError("import needs --bot-token (or --mtproto with a session)")
+    inbox = config.paths()["inbox"]
+    updates = json.loads(Path(args.updates).read_text(encoding="utf-8")) if args.updates else []
+    posts = [p for p in (telegram.parse_update(u, config.telegram_channel) for u in updates) if p]
+    if not posts:
+        print("no channel posts in that update file")
+        return 0
+    for post in posts:
+        folder = inbox / str(post.message_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        if post.text:
+            (folder / "text.txt").write_text(post.text, encoding="utf-8")
+        if post.video:
+            try:
+                telegram.download_file(token, post.video, folder / "raw.mp4")
+                print(f"  {post.message_id}: video saved")
+            except telegram.TelegramError as exc:
+                print(f"  {post.message_id}: {exc}")
+        elif post.kind == "text":
+            print(f"  {post.message_id}: text saved")
+    return 0
+
+
+def cmd_plan(config: Config, args) -> int:
+    """Turn the queue into dated slots.
+
+    The queue is `.health-state.json`, not a folder listing: a post that arrived
+    from the bot and was downloaded lives in the same place as one imported
+    from an export, and `used` is the single list that decides what has already
+    been published. A folder scan would plan the same testimonial again on the
+    next run, because the folder never goes away.
+    """
+    state, state_path = _state(config)
+    intake.queue_from_inbox(config, state)
+    posts = intake.posts_from_state(state)
+    if not posts:
+        print("nothing queued: run `watch` to pick up new posts, or import an export")
+        return 1
+    try:
+        slots = planner.plan(posts, state, config, days=args.days, start=args.start)
+    except planner.PlanError as exc:
+        print(f"cannot plan: {exc}")
+        return 1
+    state["planned"] = [slot.source_id for slot in slots]
+    planner.save_state(state_path, state)
+    out = config.paths()["content"] / "slots.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps([slot.as_dict() for slot in slots],
+                              ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    for slot in slots:
+        print(f"  {slot.date} {slot.time} {slot.role:9} <- message {slot.source_id}")
+    print(f"{len(slots)} slots written to {out.relative_to(config.workdir)}")
+    return 0
+
+
+def cmd_build(config: Config, args) -> int:
+    slots_path = config.paths()["content"] / "slots.json"
+    if not slots_path.exists():
+        print("no slots.json; run plan first")
+        return 1
+    state, state_path = _state(config)
+    if not args.no_drain:
+        report = intake.drain(config, state)
+        print(f"media: {report.downloaded} video(s) on disk")
+        for line in report.errors:
+            print(f"  error: {line}")
+        planner.save_state(state_path, state)
+    slots = [planner.Slot.from_dict(item)
+             for item in json.loads(slots_path.read_text(encoding="utf-8"))]
+    by_date: dict[str, list[planner.Slot]] = {}
+    for slot in slots:
+        by_date.setdefault(slot.date, []).append(slot)
+    failed = 0
+    built = []
+    for date, day_slots in by_date.items():
+        print(f"{date}")
+        for item in build.build_day(config, day_slots, model=args.model):
+            built.append(item)
+            status = "ok" if not item.errors else "FAILED"
+            if item.errors:
+                failed += 1
+            print(f"  {item.role:9} {status} {len(item.media)} file(s) "
+                  f"{('; '.join(item.errors))[:80]}")
+
+    # design.md asked for a queue the next step can read without re-deriving
+    # anything; without this line `build` succeeded and `publish` said
+    # "no queue.json", which is exactly the kind of gap that only shows up when
+    # the two commands run in the same job.
+    queue = build.to_queue(config, built)
+    queue_path = config.paths()["content"] / "queue.json"
+    queue_path.parent.mkdir(parents=True, exist_ok=True)
+    queue_path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n",
+                          encoding="utf-8")
+
+    # A post only counts as used once its media exists. Doing it here - not at
+    # plan time - is what makes a failed render retry tomorrow instead of
+    # silently skipping the testimonial.
+    done = [item.source_id for item in built if not item.errors and item.media]
+    if done:
+        intake.mark_used(state, done)
+        planner.save_state(state_path, state)
+    print(f"{len(queue)} queued in content/queue.json, {len(done)} source(s) marked used")
+    return 1 if failed and not args.allow_partial else 0
+
+
+def cmd_publish(config: Config, args) -> int:
+    """Upload what exists, then either stop or hand it to Buffer.
+
+    Two separate decisions on purpose:
+
+    * `--upload` puts the rendered files on the public media branch. That is
+      reversible and is what a "can the account see this file" test needs.
+    * `--confirm PUBLISH` is the only thing that creates posts, and it checks
+      the channel's real queue first, so a rerun cannot duplicate a slot.
+    """
+    queue_path = config.paths()["content"] / "queue.json"
+    if not queue_path.exists():
+        print("no queue.json; run build first")
+        return 1
+    queue = json.loads(queue_path.read_text(encoding="utf-8"))
+    live = args.confirm == "PUBLISH"
+
+    repo = None
+    if args.upload or live:
+        repo = media.Repo.from_env()
+
+    uploaded = 0
+    created = 0
+    failed = 0
+    for entry in queue:
+        if entry.get("error"):
+            print(f"  skip {entry['role']} {entry['date']}: {entry['error']}")
+            continue
+        role = entry["role"]
+        local = [Path(config.workdir) / item for item in entry["media"]]
+
+        urls: dict[str, str] = {}
+        if repo is not None:
+            try:
+                urls = media.publish_files(
+                    repo, local, config.workdir,
+                    commit_note=f"{role} {entry['date']} {entry['source_id']}")
+                uploaded += len(urls)
+            except media.MediaError as exc:
+                failed += 1
+                print(f"  {entry['date']} {entry['time']} {role:9} upload FAILED: {exc}")
+                continue
+        else:
+            print(f"  {entry['date']} {entry['time']} {role:9} "
+                  f"not uploaded (pass --upload)")
+            continue
+
+        assets = []
+        alts = entry.get("alt") or []
+        for index, path in enumerate(local):
+            url = urls.get(str(path)) or urls.get(str(path.resolve())) or ""
+            if path.suffix == ".mp4":
+                assets.append(publish.video(url))
+            else:
+                alt = alts[index] if index < len(alts) else ""
+                assets.append(publish.image(url, alt=alt))
+        payload = publish.build_payload(config.channel_id, entry["caption"],
+                                        entry["due_at"], role, assets)
+        if args.save_payload:
+            out = config.paths()["content"] / "payloads" / f"{role}-{entry['source_id']}.json"
+            publish.write_plan([payload], out)
+        try:
+            note = publish.send(config, payload, dry_run=not live)
+        except publish.PostError as exc:
+            failed += 1
+            print(f"  {entry['date']} {entry['time']} {role:9} FAILED: {exc}")
+            continue
+        if note.startswith("created"):
+            created += 1
+        print(f"  {entry['date']} {entry['time']} {role:9} {note}")
+
+    print(f"\n{uploaded} file(s) uploaded, {created} post(s) created, {failed} failure(s)")
+    if not live:
+        print("nothing was sent: pass --confirm PUBLISH to publish for real")
+    return 1 if failed else 0
+
+
+def cmd_check(config: Config, args) -> int:
+    """Every built file opens and is the size its format promises."""
+    media_root = config.paths()["media"]
+    if not media_root.exists():
+        print("no media yet")
+        return 1
+    problems = 0
+    for path in sorted(media_root.rglob("*")):
+        if path.suffix.lower() not in (".mp4", ".jpg", ".png"):
+            continue
+        if path.stat().st_size < 8_000:
+            print(f"  too small: {path}")
+            problems += 1
+            continue
+        if path.suffix.lower() == ".mp4":
+            try:
+                duration, width, height = build.reel.probe(path)
+                if width != 1080 or height != 1920:
+                    print(f"  wrong size: {path} {width}x{height}")
+                    problems += 1
+                elif duration < 3:
+                    print(f"  too short: {path} {duration:.1f}s")
+                    problems += 1
+            except build.reel.ReelError as exc:
+                print(f"  unreadable: {path} {exc}")
+                problems += 1
+    print(f"{problems} problem(s)")
+    return 1 if problems else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="health", description=__doc__)
+    parser.add_argument("--workdir", default="",
+                        help="defaults to HEALTH_WORKDIR, then the current folder")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("watch", help="poll the channel and queue every new post")
+    p.add_argument("--rounds", type=int, default=1,
+                   help="long-poll cycles; 12 x 25s covers about five minutes")
+    p.add_argument("--timeout", type=int, default=25)
+    p.set_defaults(func=cmd_watch)
+
+    sub.add_parser("doctor", help="say why posts are or are not arriving").set_defaults(
+        func=cmd_doctor)
+
+    sub.add_parser("preflight",
+                   help="verify telegram, buffer, instagram and the media branch").set_defaults(
+        func=cmd_preflight)
+
+    p = sub.add_parser("import"); p.add_argument("--bot-token", default="")
+    p.add_argument("--updates", default="", help="a Bot API getUpdates json dump")
+    p.add_argument("--mtproto", action="store_true")
+    p.set_defaults(func=cmd_import)
+
+    p = sub.add_parser("plan")
+    p.add_argument("--days", type=int, default=7)
+    p.add_argument("--start", required=True, help="first date, YYYY-MM-DD")
+    p.set_defaults(func=cmd_plan)
+
+    p = sub.add_parser("build"); p.add_argument("--model", default="small")
+    p.add_argument("--no-drain", action="store_true",
+                   help="do not fetch missing videos before rendering")
+    p.add_argument("--allow-partial", action="store_true",
+                   help="exit 0 even when one slot failed to render")
+    p.set_defaults(func=cmd_build)
+
+    p = sub.add_parser("publish")
+    p.add_argument("--confirm", default="", help="the literal word PUBLISH to post for real")
+    p.add_argument("--upload", action="store_true",
+                   help="put the files on the public media branch even without posting")
+    p.add_argument("--save-payload", action="store_true",
+                   help="also write each Buffer payload next to the queue")
+    p.set_defaults(func=cmd_publish)
+
+    p = sub.add_parser("check"); p.set_defaults(func=cmd_check)
+
+    args = parser.parse_args(argv)
+    config = _config(args)
+    try:
+        return args.func(config, args)
+    except ConfigError as exc:
+        print(f"configuration: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,44 @@
+{
+  "_note": "Everything a search engine reads about this account, in one file. Edit here, not in Python: the vocabulary of a health account changes faster than the code.",
+
+  "handle": "@abouthealth.en",
+
+  "name_field": "Daily Energy & Health Habits",
+  "_name_field_note": "30 characters is the limit and this is 29. The name field is the strongest text signal Instagram search reads - stronger than the handle, the bio, and any caption. It is not a second place to write the brand; it is where the audience's own words go.",
+
+  "name_field_options": [
+    "Daily Energy & Health Habits",
+    "Energy, Sleep & Healthy Habits",
+    "Real Energy | Health Habits"
+  ],
+
+  "bio": "Real stories about energy, sleep and movement.\nTranslated daily from a Russian health channel.\nNew story every morning.",
+  "_bio_note": "150 characters including line breaks. The first line names the three topics people search for; the second says where the material comes from, because a testimonial in translation needs a reason to be believed.",
+
+  "category": "Health & Wellness Website",
+  "_category_note": "A professional account is required: Buffer cannot publish to a personal account. Creator or Business both work; Business is the safer choice for scheduling.",
+
+  "hashtags": {
+    "reel": ["#energyboost", "#healthyhabits", "#sleepbetter", "#reallifestories", "#healthylifestyle"],
+    "carousel": ["#healthyhabits", "#energytips", "#dailyhabits", "#wellnesstips", "#moreenergy"],
+    "story": ["#healthyhabits", "#dailyenergy"]
+  },
+  "_hashtags_note": "Instagram capped posts at five hashtags in December 2025 and Buffer enforces the same limit for Instagram. Five is the ceiling, not a target: they label the topic, they do not buy reach. Generic tags (#reels, #explore, #fyp, #love) are worse than nothing.",
+
+  "caption_hook": {
+    "reel": "One real story about getting energy back:",
+    "carousel": ""
+  },
+  "_caption_hook_note": "The first 125 characters are what search and the feed both see. For a Reel the hook leads, the testimony follows. For a carousel the title is already a keyword phrase, so it leads by itself.",
+
+  "alt_template": {
+    "reel": "Video testimonial: a person speaking to camera, with English subtitles reading \"{text}\".",
+    "carousel_cover": "Text card on a cream background reading \"{text}\" - the title of a carousel about energy and daily habits.",
+    "carousel_slide": "Text card number {index} of a carousel about healthy habits, reading \"{text}\".",
+    "carousel_closing": "Closing text card of the carousel, reading \"{text}\".",
+    "story": "Vertical story frame with the line \"{text}\" over a still from a video testimonial."
+  },
+  "_alt_note": "Alt text is written for a person using a screen reader first - that is its purpose. Instagram does not document it as a ranking signal, and Meta's API accepts it for images only (single image and carousel slides; not Reels, not Stories). Buffer passes it through per image.",
+
+  "attribution": "Translated from a testimonial in the Russian health channel. Daily stories about energy, sleep and movement."
+}

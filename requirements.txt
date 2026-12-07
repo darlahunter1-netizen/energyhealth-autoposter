@@ -1,0 +1,16 @@
+# Everything the daily job needs, and nothing it does not.
+#
+# The speech model and the translator download themselves on first use and are
+# cached by the workflow, so they are not pinned here as files.
+faster-whisper>=1.1.0
+"av>=12"
+numpy
+Pillow>=10.0
+imageio-ffmpeg>=0.5
+
+# The translator: Google first (no install), then this local model, which is
+# what keeps a post buildable on a runner whose address Google has throttled.
+# torch is installed from the CPU index in the workflow, because the default
+# wheel is several gigabytes of CUDA that never runs here.
+transformers>=4.40
+sentencepiece

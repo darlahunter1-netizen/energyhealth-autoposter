@@ -1,0 +1,21 @@
+# Raw material and rendered media never belong in git history: the repo carries
+# the code, the state, and the media branch - not the working files.
+content/inbox/*/*
+!content/inbox/.gitkeep
+content/translations.json
+content/slots.json
+content/queue.json
+content/payloads/
+media/
+__pycache__/
+*.pyc
+.venv/
+
+# The state file IS committed (the workflow does it with -f), because it is the
+# only memory between two runs. Listing it here keeps a local `git add .` from
+# committing a half-written file by accident.
+.health-state.json
+
+# the offline voice model used to synthesise test audio is a 63 MB download,
+# not part of the project
+sample/voice/

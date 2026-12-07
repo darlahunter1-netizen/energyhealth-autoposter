@@ -1,0 +1,272 @@
+"""From an inbox to a queue of publishable posts.
+
+This is the only module that knows the whole pipeline, and it exists so that
+every other module can be tested on its own:
+
+    inbox/<message_id>/raw.mp4  ──speech──▶ English cues
+                                ──reel────▶ 1080x1920 with burned-in text
+                                ──publish─▶ Buffer payload
+
+    inbox/<message_id>/text.txt ──planner──▶ carousel outline
+                                ──translate▶ English slides
+                                ──carousel─▶ 1080x1350 jpegs
+
+Everything is written to `media/<date>/<role>/`, and `queue.json` at the end
+lists what would be posted and when. The media is the artefact: once it exists,
+publishing is a matter of uploading it, which is why the daily job can run in a
+few minutes and does not depend on any model being available.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import brand as brand_file
+from . import carousel, planner, publish, reel, speech, telegram, translate
+from .config import Config
+
+
+class BuildError(RuntimeError):
+    """A post could not be built, with the reason and the source id."""
+
+
+@dataclass
+class Built:
+    date: str
+    role: str
+    time: str
+    media: list[Path]
+    caption: str
+    source_id: int
+    title: str = ""
+    errors: list[str] = field(default_factory=list)
+    alt: list[str] = field(default_factory=list)   # one per media file, for images
+
+
+def load_cache(path: Path) -> dict[str, str]:
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return {}
+    return {}
+
+
+def save_cache(path: Path, cache: dict[str, str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cache, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8")
+
+
+def _source_video(config: Config, post_id: int) -> Path:
+    """Where the raw clip for a source message lives after import."""
+    path = config.paths()["inbox"] / str(post_id) / "raw.mp4"
+    if not path.exists():
+        raise BuildError(f"no video for message {post_id} at {path}")
+    return path
+
+
+def _source_text(config: Config, post_id: int) -> str:
+    path = config.paths()["inbox"] / str(post_id) / "text.txt"
+    if not path.exists():
+        raise BuildError(f"no text for message {post_id} at {path}")
+    return path.read_text(encoding="utf-8")
+
+
+def build_reel(config: Config, post_id: int, out_dir: Path,
+               cache: dict[str, str], model: str = "small") -> Built:
+    """One testimonial video becomes a Reel with English subtitles."""
+    source = _source_video(config, post_id)
+    duration, width, height = reel.probe(source)
+    if duration < 4:
+        raise BuildError(f"message {post_id}: clip is {duration:.1f}s, too short")
+
+    audio = out_dir / "audio.wav"
+    reel.extract_audio(source, audio)
+    sentences = speech.make_subtitles(audio, model=model, cache=cache,
+                                      whisper_fallback=False)
+    cues = speech.cues(sentences)
+    if not cues:
+        raise BuildError(f"message {post_id}: no speech found, nothing to subtitle")
+
+    head, tail = 0.0, 0.0
+    if duration > 12:
+        head, tail = reel.silence_trim(source)
+        head, tail = min(head, 1.2), min(tail, 1.2)
+
+    out = out_dir / "reel.mp4"
+    reel.render(source, out, cuts=cues, trim=(head, tail))
+
+    english = " ".join(s.en for s in sentences).strip()
+    brand = brand_file.load()
+    caption = publish.caption(
+        english,
+        source_note=brand_file.attribution(brand)
+        or "Translated from a testimonial in the Russian health channel.",
+        handle=config.handle,
+        hashtags=brand_file.hashtags(brand, "reel"),
+        hook=brand_file.hook(brand, "reel"),
+    )
+    # A Reel carries no alt text: Meta's API has no field for it on video. The
+    # spoken words are the description, and Instagram transcribes them anyway.
+    return Built(date=out_dir.parent.name, role="reel", time=config.reel_slot,
+                 media=[out], caption=caption, source_id=post_id,
+                 title=english[:80])
+
+
+def build_carousel(config: Config, post_id: int, out_dir: Path,
+                   cache: dict[str, str]) -> Built:
+    """One text post becomes a translated carousel."""
+    text = _source_text(config, post_id)
+    outline = planner.split_text_post(text)
+
+    outline["title"] = translate.translate(outline["title"], cache)
+    outline["closing"] = translate.translate(outline["closing"], cache)
+    if outline.get("kicker"):
+        outline["kicker"] = translate.translate(outline["kicker"], cache)
+    for slide in outline["slides"]:
+        slide["title"] = translate.translate(slide["title"], cache)
+        slide["lines"] = translate.translate_lines(slide.get("lines") or [], cache)
+
+    paths = carousel.build(outline, out_dir, handle=config.handle)
+    brand = brand_file.load()
+    caption = publish.caption(
+        outline["title"],
+        source_note=brand_file.attribution(brand)
+        or "Translated from a text post in the Russian health channel.",
+        handle=config.handle,
+        hashtags=brand_file.hashtags(brand, "carousel"),
+        hook=brand_file.hook(brand, "carousel"),
+    )
+    return Built(date=out_dir.parent.name, role="carousel", time=config.carousel_slot,
+                 media=paths, caption=caption, source_id=post_id,
+                 title=outline["title"], alt=_slide_alts(brand, outline, len(paths)))
+
+
+def build_story(config: Config, post_id: int, out_dir: Path,
+                cache: dict[str, str], model: str = "small",
+                variant: int = 0) -> Built:
+    """A Story is a still from the same video, with one line of English on it.
+
+    Three Stories from one testimonial used to come out identical, because the
+    only thing that varied was the slot time. Now the frame and the line vary
+    with `variant`: the person's strongest sentence, then a different moment
+    from the clip with a different sentence. Same video, three different
+    pictures - which is what a story sequence is supposed to look like.
+    """
+    source = _source_video(config, post_id)
+    duration, _, _ = reel.probe(source)
+    sentences = speech.make_subtitles(source, cache=cache, model=model,
+                                      whisper_fallback=False)
+    if not sentences:
+        raise BuildError(f"message {post_id}: no speech to caption a story with")
+
+    ordered = sorted(sentences, key=lambda s: len(s.en), reverse=True)
+    if variant == 0:
+        line = ordered[0].en
+        at, kicker = min(2.0, max(0.5, sentences[0].start + 0.5)), ""
+    elif variant == 1:
+        line = (ordered[1] if len(ordered) > 1 else ordered[0]).en
+        at, kicker = duration * 0.4, "IN THEIR OWN WORDS"
+    else:
+        line = sentences[0].en
+        at, kicker = duration * 0.65, "WATCH THE FULL REEL"
+    headline = " ".join(line.split()[:12])
+
+    still = out_dir / "story.jpg"
+    reel.cover(source, still, at=max(0.2, min(at, max(0.3, duration - 0.3))),
+               title=headline, kicker=kicker)
+    return Built(date=out_dir.parent.name, role="story", time=config.story_slots[0],
+                 media=[still], caption=headline, source_id=post_id,
+                 title=headline[:80])
+
+
+def _slide_alts(brand: dict, outline: dict, count: int) -> list[str]:
+    """Alt text for every slide, in the order the slides are written.
+
+    The cover carries the title, the closing slide carries the call to action,
+    and each numbered slide carries its own heading. Written per slide because
+    that is how Meta accepts it: ten slides are ten separate alt_text values,
+    and there is no parent field that describes the set.
+    """
+    alts = [brand_file.alt_text(brand, "carousel_cover", outline.get("title", ""))]
+    for index, slide in enumerate(outline.get("slides") or [], start=1):
+        line = slide.get("title") or " ".join(slide.get("lines") or [])
+        alts.append(brand_file.alt_text(brand, "carousel_slide", line, index=index))
+    closing = brand_file.alt_text(brand, "carousel_closing", outline.get("closing", ""))
+    # the closing slide is last; keep one alt per rendered file either way
+    alts = alts[:max(0, count - 1)] + [closing]
+    return alts[:count]
+
+
+BUILDERS = {"reel": build_reel, "carousel": build_carousel, "story": build_story}
+
+
+def build_day(config: Config, slots: list[planner.Slot], model: str = "small",
+              translate_only: bool = False) -> list[Built]:
+    """Build everything planned for one day into media/<date>/<role>-<source>/.
+
+    The folder is keyed by role *and* source id. Keying by role alone meant the
+    three Stories of a day all wrote to `media/<date>/story/story.jpg`, so the
+    last one won and the queue pointed three times at the same file.
+    """
+    cache = load_cache(config.paths()["cache"])
+    built: list[Built] = []
+    counts: dict[tuple[str, int], int] = {}
+    for slot in slots:
+        if slot.role not in BUILDERS:
+            continue
+        key = (slot.role, slot.source_id)
+        counts[key] = counts.get(key, 0) + 1
+        variant = counts[key] - 1
+        name = f"{slot.role}-{slot.source_id}"
+        if variant:
+            name += f"-{variant + 1}"
+        out_dir = config.paths()["media"] / slot.date / name
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            # reels and stories transcribe, so they take the model; carousels
+            # are text only and would only make the model load for nothing
+            if slot.role == "carousel":
+                item = build_carousel(config, slot.source_id, out_dir, cache)
+            elif slot.role == "story":
+                item = build_story(config, slot.source_id, out_dir, cache, model,
+                                   variant=variant)
+            else:
+                item = build_reel(config, slot.source_id, out_dir, cache, model)
+            item.time = slot.time
+            built.append(item)
+        except (BuildError, speech.SpeechError, reel.ReelError,
+                carousel.CarouselError, translate.TranslateError) as exc:
+            built.append(Built(date=slot.date, role=slot.role, time=slot.time,
+                               media=[], caption="", source_id=slot.source_id,
+                               errors=[str(exc)]))
+        finally:
+            save_cache(config.paths()["cache"], cache)
+    return built
+
+
+def to_queue(config: Config, built: list[Built]) -> list[dict]:
+    """What `queue.json` holds: one entry per post, ready for a URL rewrite."""
+    queue = []
+    for item in built:
+        if item.errors or not item.media:
+            queue.append({"date": item.date, "role": item.role, "time": item.time,
+                          "source_id": item.source_id, "error": "; ".join(item.errors)})
+            continue
+        queue.append({
+            "date": item.date,
+            "role": item.role,
+            "time": item.time,
+            "source_id": item.source_id,
+            "title": item.title,
+            "caption": item.caption,
+            "alt": item.alt,
+            "media": [str(path.relative_to(config.workdir)) for path in item.media],
+            "due_at": publish.schedule_iso(item.date, item.time, config.timezone_offset),
+        })
+    return queue
