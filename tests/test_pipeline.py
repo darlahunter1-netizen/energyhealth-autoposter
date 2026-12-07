@@ -1331,3 +1331,55 @@ def test_our_own_post_is_still_ignored():
         "from": {"id": telegram.OUR_BOT_ID, "is_bot": True, "username": "publuckbot"},
     }}
     assert telegram.parse_update(update, "@abouthealthvlg") is None
+
+
+def test_a_filled_band_replaces_the_sources_own_subtitles(tmp_path):
+    """English over Russian is one illegible pile; the lower strip goes.
+
+    Many testimonials arrive with a Russian subtitle track burned in low in
+    the frame. The English is then drawn inside a flat strip that replaced
+    that track, so only one language is ever on screen.
+    """
+    from rizhiykot_health import subtitles
+
+    ass = tmp_path / "subs.ass"
+    subtitles.build_ass([(0.0, 2.0, "hello")], ass,
+                        margin_v=subtitles.INSIDE_BAND_MARGIN_V)
+    text = ass.read_text(encoding="utf-8")
+    assert f",2,70,70,{subtitles.INSIDE_BAND_MARGIN_V},1" in text
+    assert subtitles.COVER_BAND > 0
+
+
+def test_english_is_split_after_translation_when_russian_has_no_full_stops():
+    """Russian testimonials run on commas; the English has the sentences.
+
+    A clip whose Russian transcript had no full stops offered one long
+    sentence, so three Stories took "the first", "the second" and "the last" of
+    what was really one line - and the last Story was "Thank you."
+    """
+    from rizhiykot_health import speech
+
+    one = speech.Sentence(start=0.0, end=12.0, ru="Настя, ну ты волшебница, спасибо",
+                          en="Nastya, you're a magician. It's a great feeling. Thank you.",
+                          words=[])
+    parts = speech._split_english([one])
+    assert [p.en for p in parts] == [
+        "Nastya, you're a magician.", "It's a great feeling.", "Thank you."
+    ]
+    assert parts[0].start == 0.0 and abs(parts[-1].end - 12.0) < 1e-6
+
+
+def test_a_complaint_is_never_lifted_into_a_story():
+    """A Story is a line on a stranger's screen, not a sentence from a review."""
+    from rizhiykot_health import build
+
+    assert build._is_negative("And in the end, I didn't really like your practice; it was very direct.")
+    assert not build._is_negative("It's just a really great feeling.")
+
+
+def test_a_courtesy_is_not_the_closing_story_line():
+    from rizhiykot_health import build
+
+    assert build._is_courtesy("Thank you very much.")
+    assert build._is_courtesy("I thank you.")
+    assert not build._is_courtesy("The energy starts flowing.")

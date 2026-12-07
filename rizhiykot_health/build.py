@@ -178,6 +178,21 @@ def build_story(config: Config, post_id: int, out_dir: Path,
     # a mistake ("evening."). Only whole sentences are candidates.
     whole = [x for x in sentences if x.en.strip()[:1].isupper()
              and x.en.strip().endswith((".", "!", "?"))]
+    # Thanks are not a story. A testimonial is full of "thank you so much" and
+    # "I really recommend it", which say nothing a stranger can hold on to; a
+    # Story built from them looks like the pipeline grabbed a random line.
+    # A sentence that splits into two ("Thanks. Would you recommend it?") is
+    # judged by its longest part, so an apology is not sorted by "Thanks.".
+    def substance(item) -> int:
+        parts = [q.strip() for q in item.en.split(". ") if q.strip()]
+        best = max(parts, key=len) if parts else item.en
+        # The translator varies its punctuation ("didn't really like it; it was
+        # very direct"), so the phrases are matched against a normalised line.
+        is_courtesy = _is_courtesy(best)
+        is_negative = _is_negative(best)
+        return (is_negative, is_courtesy, -len(best.split()))
+
+    whole = sorted(whole, key=substance)
     candidates = whole or sentences
     # A testimonial often has two long sentences, not three short ones. Splitting
     # the longest at its own comma gives a third honest line instead of making
@@ -214,11 +229,37 @@ def build_story(config: Config, post_id: int, out_dir: Path,
     elif variant == 1:
         index, kicker = 1, "IN THEIR OWN WORDS"
     else:
+        # The last Story is the one that should make someone watch the Reel, so
+        # it must not be a courtesy. "Thank you." under WATCH THE FULL REEL is a
+        # promise the clip does not keep.
         index, kicker = count - 1, "WATCH THE FULL REEL"
+        if candidates and candidates[index].en.strip().lower().rstrip(".!") in (
+                "thank you", "thanks", "thank you very much", "i thank you",
+                "thank you so much", "bye", "goodbye"):
+            index = max(0, index - 1)
     if variant and pick(index) == pick(0):
-        spare = next((i for i in range(count) if pick(i) != pick(0)), None)
+        # A spare must be a sentence with substance, not just a different one:
+        # taking the first unused line here is what put "Thank you." under
+        # WATCH THE FULL REEL while the clip had six better sentences.
+        spare = next((i for i in range(count)
+                      if pick(i) != pick(0) and substance(candidates[i])[0:2] == (False, False)),
+                     None)
+        if spare is None:
+            spare = next((i for i in range(count) if pick(i) != pick(0)), None)
         if spare is not None:
             index = spare
+    # The last Story invites the viewer to watch the reel; a courtesy or a
+    # complaint in that slot breaks the invitation, so it steps back to the
+    # best remaining line.
+    if variant == 2:
+        taken = {pick(0), pick(1)}
+        better = next((i for i in range(count)
+                       if substance(candidates[i])[0:2] == (False, False)
+                       and pick(i) not in taken), None)
+        if better is None:
+            better = next((i for i in range(count) if pick(i) not in taken), None)
+        if better is not None:
+            index = better
     line = pick(index)
     if variant == 0:
         at = min(2.0, max(0.5, candidates[0].start + 0.5))
@@ -371,3 +412,31 @@ def to_queue(config: Config, built: list[Built]) -> list[dict]:
             "due_at": publish.schedule_iso(item.date, item.time, config.timezone_offset),
         })
     return queue
+
+
+# A Story is a line on a stranger's screen, and two kinds of sentence must not
+# be lifted out of a testimonial into one:
+#
+# * a courtesy - "Thank you very much" says nothing about the person's health,
+#   and under WATCH THE FULL REEL it reads as filler;
+# * a complaint - a warm testimonial often carries one doubt ("in the end I
+#   didn't really like the practice"), and that is the single sentence a
+#   competitor would quote.
+_COURTESY = ("thank", "thanks", "благодар", "спасибо", "you're welcome", "goodbye", "bye")
+_NEGATIVE = ("didn't like", "didn't really like", "did not like", "not really",
+             "disappointed", "didn't help", "no effect", "не понравил", "не помог")
+
+
+def _normalised(text: str) -> str:
+    """The translator varies its punctuation; the rules must not care."""
+    return text.lower().replace(";", ",").replace("\u2019", "'").replace("\u2014", "-")
+
+
+def _is_courtesy(text: str) -> bool:
+    low = _normalised(text)
+    return any(word in low for word in _COURTESY)
+
+
+def _is_negative(text: str) -> bool:
+    low = _normalised(text)
+    return any(word in low for word in _NEGATIVE)

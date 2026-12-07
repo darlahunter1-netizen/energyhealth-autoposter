@@ -19,6 +19,19 @@ FONT_SIZE = 52
 STROKE = 4
 MARGIN_V = 340          # above the Instagram caption and action buttons
 
+# Many testimonials arrive with a *Russian* subtitle track burned into the
+# picture, low in the frame. English laid over it at the usual margin reads as
+# one illegible pile of two languages. When a source carries that track, the
+# English is lifted above it and the Russian is covered instead of competed
+# with: a viewer who cannot read it must not see it half-hidden behind ours.
+BURNED_IN_TOP = 0.83     # where the source's own subtitles start, as a share of height
+COVER_BAND = 340         # that strip, cut off and filled flat
+INSIDE_BAND_MARGIN_V = 150   # the English then sits inside the filled strip
+# After the lift the English sits where it would on an ordinary frame: the old
+# margin counts from the bottom of the *shifted* picture, so the strip the
+# Russian titles occupied is now empty space below it.
+LIFTED_MARGIN_V = MARGIN_V
+
 
 def _time(seconds: float) -> str:
     seconds = max(0.0, seconds)
@@ -39,8 +52,49 @@ def escape(text: str) -> str:
                 .replace("\n", r"\N"))
 
 
+def has_burned_in_subtitles(video: Path) -> bool:
+    """Is there a band of subtitle-bright pixels low in the source frame?
+
+    Checked on a handful of frames rather than one: a white shirt or a bright
+    wall can fool a single frame, a track that stays put across five does not.
+    """
+    from . import reel
+
+    duration, width, height = reel.probe(video)
+    if duration < 2:
+        return False
+    hits = 0
+    samples = [duration * k / 6 for k in range(1, 6)]
+    for stamp in samples:
+        try:
+            frame = reel.grab(video, stamp)
+        except Exception:
+            continue
+        if _bright_band_share(frame, height) > 0.012:
+            hits += 1
+    return hits >= 3
+
+
+def _bright_band_share(frame_path: Path, height: int) -> float:
+    """Share of the low band covered by near-white, text-like pixels."""
+    from PIL import Image
+
+    image = Image.open(frame_path).convert("L")
+    top = int(image.height * BURNED_IN_TOP)
+    band = image.crop((0, top, image.width, image.height))
+    pixels = band.load()
+    hot = 0
+    for y in range(0, band.height, 2):
+        for x in range(0, band.width, 2):
+            if pixels[x, y] > 210:
+                hot += 1
+    total = (band.width // 2) * (band.height // 2)
+    return hot / max(1, total)
+
+
 def build_ass(cues: list[tuple[float, float, str]], out_path: Path,
-              font: str = FONT, size: int = FONT_SIZE) -> Path:
+              font: str = FONT, size: int = FONT_SIZE,
+              margin_v: int = MARGIN_V) -> Path:
     lines = [
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -55,7 +109,7 @@ def build_ass(cues: list[tuple[float, float, str]], out_path: Path,
         "ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
         "MarginL, MarginR, MarginV, Encoding",
         f"Style: Sub,{font},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,"
-        f"&B4000000,-1,0,0,0,100,100,0,0,1,{STROKE},3,2,70,70,{MARGIN_V},1",
+        f"&B4000000,-1,0,0,0,100,100,0,0,1,{STROKE},3,2,70,70,{margin_v},1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",

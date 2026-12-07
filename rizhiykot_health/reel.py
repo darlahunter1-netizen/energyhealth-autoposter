@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -118,6 +119,16 @@ def crop_filter(width: int, height: int) -> str:
             f"(iw-{WIDTH})/2:(ih-{HEIGHT})/2")
 
 
+def grab(source: Path, at: float) -> Path:
+    """One frame as a JPEG, so a picture can be judged without a player."""
+    out = Path(tempfile.mkdtemp()) / f"frame-{at:.2f}.jpg"
+    subprocess.run([_ffmpeg(), "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(source),
+                    "-frames:v", "1", str(out)], check=True)
+    if not out.exists():
+        raise ReelError(f"could not read a frame at {at:.1f}s from {source.name}")
+    return out
+
+
 def render(source: Path, out: Path, cuts: list[tuple[float, float, str]] | None = None,
            trim: tuple[float, float] | None = None, music: Path | None = None,
            music_gain: float = -26.0, voice_gain: float = 0.0) -> Path:
@@ -136,11 +147,28 @@ def render(source: Path, out: Path, cuts: list[tuple[float, float, str]] | None 
           crop_filter(width, height), f"fps={FPS}", "format=yuv420p"]
 
     if cuts:
-        from .subtitles import build_ass
+        from . import subtitles
 
         ass_path = out.with_suffix(".ass")
-        build_ass([(s - head, e - head, t) for s, e, t in cuts if e - head > 0],
-                  ass_path)
+        # A testimonial that already carries its own Russian subtitles needs the
+        # English above them and the Russian hidden; everything else keeps the
+        # usual margin.
+        lift = subtitles.has_burned_in_subtitles(source)
+        subtitles.build_ass([(s - head, e - head, t) for s, e, t in cuts if e - head > 0],
+                            ass_path,
+                            margin_v=(subtitles.INSIDE_BAND_MARGIN_V if lift
+                                      else subtitles.MARGIN_V))
+        if lift:
+            # The source's own Russian titles sit low in the frame, and .ass
+            # cannot paint a rectangle over them (a drawing inside an event is
+            # ignored by libass). So that strip is cut off and the space it
+            # leaves is filled flat: the picture keeps its scale and position,
+            # the Russian goes entirely, and the English takes its place inside
+            # the filled strip - one language on screen, in the place a viewer
+            # already expects subtitles.
+            band = subtitles.COVER_BAND
+            vf.append(f"crop={WIDTH}:{HEIGHT - band}:0:0")
+            vf.append(f"pad={WIDTH}:{HEIGHT}:0:0:color=0x141815")
         vf.append(f"ass='{_quote(ass_path)}'")
 
     args = ["-y", "-v", "error", "-i", str(source)]
@@ -198,6 +226,18 @@ def cover(source: Path, out: Path, at: float = 1.5,
     _run(["-y", "-v", "error", "-ss", f"{at:.2f}", "-i", str(source),
           "-frames:v", "1", "-vf", crop_filter(*probe(source)[1:]), str(frame)])
     image = Image.open(frame).convert("RGB")
+    # A source that carries its own Russian subtitles must not have them show
+    # through the story: the strip is cut off and filled with the same flat
+    # colour the Reel uses, so the sequence speaks one language.
+    from . import subtitles
+
+    if subtitles.has_burned_in_subtitles(source):
+        band = int(image.height * (1 - subtitles.BURNED_IN_TOP)) + 40
+        image = image.crop((0, 0, image.width, image.height - band))
+    if image.size != (WIDTH, HEIGHT) and image.width == WIDTH:
+        canvas = Image.new("RGB", (WIDTH, HEIGHT), (0x14, 0x18, 0x15))
+        canvas.paste(image, (0, 0))
+        image = canvas
     if image.size != (WIDTH, HEIGHT):
         scale = max(WIDTH / image.width, HEIGHT / image.height)
         resized = image.resize((round(image.width * scale),

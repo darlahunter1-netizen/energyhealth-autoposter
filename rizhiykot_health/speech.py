@@ -151,7 +151,9 @@ def make_subtitles(path: Path, model: str = "small",
             if not whisper_fallback:
                 raise
             sentence.en = _whisper_translate(path, sentence)
-    return sentences
+    # Only now is there an English sentence to split on: the Russian often runs
+    # on commas and offers one long line where the translation has six.
+    return _split_english(sentences)
 
 
 # Whisper hears a Russian name and writes what it knows. "Ирина" came back as
@@ -233,6 +235,36 @@ def split_into_sentences(sentences: list[Sentence]) -> list[Sentence]:
     return out
 
 
+def _split_english(sentences: list[Sentence]) -> list[Sentence]:
+    """Split a translation that says more sentences than the transcript did.
+
+    Russian speech in these testimonials often runs on commas with no full
+    stops at all, so the Russian side offers one sentence where the English has
+    six. Everything downstream counts sentences: three Stories took the first,
+    the second and the last, and a clip whose Russian had no full stops gave
+    "Thank you." as its closing line. The English is split where it ends its own
+    sentences, and the span is shared by character count - the same rule the
+    Russian split uses.
+    """
+    out: list[Sentence] = []
+    for sentence in sentences:
+        parts = [q.strip() for q in re.split(r"(?<=[.!?])\s+", sentence.en.strip())
+                 if q.strip()]
+        if len(parts) <= 1:
+            out.append(sentence)
+            continue
+        total = sum(len(q) for q in parts) or 1
+        span = sentence.end - sentence.start
+        cursor = sentence.start
+        for index, part in enumerate(parts):
+            end = sentence.end if index == len(parts) - 1 else cursor + span * len(part) / total
+            out.append(Sentence(start=cursor, end=end, ru=sentence.ru, en=part,
+                                words=[w for w in sentence.words
+                                       if cursor - 0.001 <= w.start < end]))
+            cursor = end
+    return out
+
+
 def _whisper_translate(path: Path, sentence: Sentence) -> str:
     """Whisper's own translation for just this sentence's audio."""
     import subprocess
@@ -255,10 +287,27 @@ def _whisper_translate(path: Path, sentence: Sentence) -> str:
         return " ".join(s.text.strip() for s in segments).strip() or sentence.ru
 
 
+def _time_at(sentence: Sentence, share: float) -> float:
+    """Where, in the audio, this share of the sentence's text has been spoken."""
+    words = sentence.words
+    if not words:
+        return sentence.start + sentence.duration * share
+    weights = [max(2, len(w.text)) for w in words]
+    total = sum(weights)
+    remaining = share * total
+    for word, weight in zip(words, weights):
+        if remaining <= weight:
+            return word.start + (word.end - word.start) * (remaining / weight)
+        remaining -= weight
+    return words[-1].end
+
+
 def share_time(sentence: Sentence) -> list[Word]:
     """Spread the sentence's time over its English words.
 
-    Weighted by characters, because "extraordinarily" and "a" do not take the
+    When the translator could tell which Russian words became which English
+    ones, each word gets the span of its own source. Otherwise the time is
+    weighted by characters, because "extraordinarily" and "a" do not take the
     same time to read. Short function words are floored so they are not given
     a sliver no eye can catch.
     """
@@ -269,12 +318,25 @@ def share_time(sentence: Sentence) -> list[Word]:
     total = sum(weights)
     span = sentence.duration
     out: list[Word] = []
+    # When Whisper left word timings, the English rides on them: word k appears
+    # at the moment the matching stretch of Russian was spoken. Without this a
+    # 29-second segment put one cue on screen for half a minute while the person
+    # was clearly talking about something else. Falling back to an even spread
+    # over the segment is what produced that, so it is used only when there are
+    # no word timings at all.
+    timed = bool(sentence.words)
+    cursor_share = 0.0
     cursor = sentence.start
     for word, weight in zip(words, weights):
-        width = span * weight / total
-        out.append(Word(start=cursor, end=min(cursor + width, sentence.end),
-                        text=word, confidence=1.0))
-        cursor += width
+        share = weight / total
+        if timed:
+            start = _time_at(sentence, cursor_share)
+            end = _time_at(sentence, cursor_share + share)
+            cursor_share += share
+        else:
+            start, end = cursor, min(cursor + span * share, sentence.end)
+            cursor = end
+        out.append(Word(start=start, end=max(end, start + 0.04), text=word, confidence=1.0))
     return out
 
 
