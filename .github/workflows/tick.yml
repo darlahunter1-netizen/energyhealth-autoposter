@@ -54,7 +54,17 @@ jobs:
 
       - name: Nothing to do - stop here
         if: steps.gate.outputs.needed == 'no'
-        run: echo "the channel is quiet and today is already scheduled; nothing to do"
+        run: |
+          echo "the channel is quiet and today is already scheduled; nothing to do"
+          # Once a day, say so out loud: a green tick that never reports anything
+          # is indistinguishable from a tick that stopped working, and this run
+          # is the only thing that can tell the two apart.
+          hour=$(date -u +%H)
+          if [ -f content/.last-pulse ] && [ "$(cat content/.last-pulse)" = "$(date -u +%F)" ]; then
+            exit 0
+          fi
+          echo "::notice::heartbeat $(date -u +%FT%TZ): the channel has produced nothing new; the pipeline is alive and waiting"
+          mkdir -p content && date -u +%F > content/.last-pulse
 
       - name: Cache the models
         if: steps.gate.outputs.needed == 'yes'
@@ -62,6 +72,7 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: health-models-whisper-small-marian-v1
+          restore-keys: health-models-whisper-small-
 
       - name: Install
         if: steps.gate.outputs.needed == 'yes'
@@ -90,7 +101,9 @@ jobs:
         if: steps.gate.outputs.needed == 'yes'
         run: |
           set -uo pipefail
-          python -m rizhiykot_health.cli plan --days 1 --start "$(python -c 'import os,datetime;print((datetime.datetime.utcnow()+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))).strftime("%Y-%m-%d"))')" || true
+          today=$(python -c 'import os,datetime;print((datetime.datetime.now(datetime.UTC)+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))).strftime("%Y-%m-%d"))')
+          echo "account date: $today"
+          python -m rizhiykot_health.cli plan --days 1 --start "$today" || true
           python -m rizhiykot_health.cli build || true
           python -m rizhiykot_health.cli preflight || {
             echo "::error::preflight failed - refusing to publish"; exit 1; }

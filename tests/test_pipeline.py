@@ -1293,3 +1293,18 @@ def test_one_segment_with_two_sentences_becomes_two():
     assert [x.ru for x in out] == ["Я начал с простого.", "Через месяц проснулся сам."]
     assert out[0].start == 0.0 and out[-1].end == 10.0
     assert out[0].end <= out[1].start + 1e-6
+
+
+def test_one_day_gets_a_reel_and_a_carousel_when_both_exist(tmp_path):
+    """The account posts twice a day; a plan with one slot is a silent evening."""
+    from rizhiykot_health import planner
+    from rizhiykot_health.telegram import Post
+
+    config = Config.from_env({}, workdir=tmp_path)
+    posts = [Post(message_id=1, date="", text="видео отзыв", video="fileid"),
+             Post(message_id=2, date="", text="Текст про сон и энергию. " * 10)]
+    slots = planner.plan(posts, {"used": [], "planned": []}, config, days=1,
+                         start="2026-12-09")
+    roles = [s.role for s in slots]
+    assert "reel" in roles and "carousel" in roles
+    assert roles.count("story") == 3
