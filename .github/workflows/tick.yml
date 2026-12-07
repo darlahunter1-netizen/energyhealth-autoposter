@@ -1,0 +1,86 @@
+name: tick
+
+# GitHub's own scheduler fires the "on: schedule" block of a repository
+# irregularly and, on some repositories, not at all - a cron listed at :00 was
+# dropped for hours together while the repository reported "active". This is
+# the second, independent clock: the same job, every five minutes, started by
+# an outside request that GitHub cannot skip. Whichever of the two clocks
+# speaks first, the work happens once: `intake` is idempotent (it reads the
+# same Telegram offset) and `publish` refuses a slot that Buffer already has.
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [tick]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: health-tick
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  HEALTH_WORKDIR: ${{ github.workspace }}
+  TELEGRAM_CHANNEL: ${{ vars.HEALTH_TELEGRAM_CHANNEL || '@abouthealthvlg' }}
+  HEALTH_HANDLE: ${{ vars.HEALTH_HANDLE || '@abouthealth.en' }}
+  HEALTH_TZ_OFFSET: ${{ vars.HEALTH_TZ_OFFSET || '7' }}
+  HEALTH_MEDIA_BRANCH: media
+  HEALTH_MEDIA_REPO: ${{ vars.HEALTH_MEDIA_REPO }}
+  BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+  BUFFER_ORG_ID: ${{ secrets.BUFFER_ORG_ID }}
+  HEALTH_INSTAGRAM_CHANNEL_ID: ${{ secrets.HEALTH_INSTAGRAM_CHANNEL_ID }}
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache the models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: health-models-whisper-small-marian-v1
+
+      - name: Install
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet --no-cache-dir --only-binary=:all: pillow imageio-ffmpeg numpy
+          python -m pip install --quiet "faster-whisper>=1.1" "av>=12" ||
+            echo "::warning::speech models unavailable in this run; text posts still go out"
+
+      - name: Install the Buffer CLI
+        run: npm install --global @bufferapp/cli@2.3.0 --no-audit --no-fund
+
+      - name: Take what the channel posted
+        run: python -m rizhiykot_health.cli watch --rounds 2 --timeout 25
+
+      - name: Build and schedule today
+        run: |
+          set -uo pipefail
+          python -m rizhiykot_health.cli plan --days 1 --start "$(TZ=Asia/Bangkok date +%F)" || true
+          python -m rizhiykot_health.cli build || true
+          python -m rizhiykot_health.cli preflight || {
+            echo "::error::preflight failed - refusing to publish"; exit 1; }
+          python -m rizhiykot_health.cli publish --upload --confirm PUBLISH
+
+      - name: Keep the state
+        if: always()
+        run: |
+          set -euo pipefail
+          git config user.name "health-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -f .health-state.json
+          [ -f content/queue.json ] && git add -f content/queue.json || true
+          git diff --cached --quiet && { echo "state unchanged"; exit 0; }
+          git commit -m "chore: state $(date -u +%Y-%m-%dT%H:%M)"
+          git pull --rebase --autostash origin main || true
+          git push || echo "::warning::state push skipped, next tick rebuilds it"
