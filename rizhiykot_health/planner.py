@@ -120,9 +120,22 @@ def split_text_post(text: str, max_slides: int = 8) -> dict:
                 "slides": items[:max_slides], "closing": closing,
                 "closing_lines": []}
 
+    # A testimonial is often one paragraph, not five. Refusing it was the most
+    # expensive rule in the pipeline: people write a story as a single wall of
+    # text, and "post is too short to become a carousel" silently threw away
+    # the best material the channel produces. Split it into sentences and give
+    # each a slide instead of refusing the post.
     paragraphs = [line for line in lines if len(line) > 20]
     if len(paragraphs) < 2:
-        raise PlanError("post is too short to become a carousel")
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", " ".join(paragraphs))
+                     if len(s.strip()) > 25]
+        if len(sentences) < 3:
+            raise PlanError("post is too short to become a carousel")
+        title = sentences[0]
+        body = [{"title": "", "lines": [s]} for s in sentences[1:-1]]
+        closing = sentences[-1]
+        return {"kicker": "", "title": title, "slides": body[:max_slides],
+                "closing": closing, "closing_lines": []}
 
     title = paragraphs[0]
     body = paragraphs[1:-1] or paragraphs[1:]

@@ -427,6 +427,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="also write each Buffer payload next to the queue")
     p.set_defaults(func=cmd_publish)
 
+    sub.add_parser("due",
+                   help="cheap: is there anything to do right now?").set_defaults(
+        func=cmd_due)
+
     p = sub.add_parser("check"); p.set_defaults(func=cmd_check)
 
     args = parser.parse_args(argv)

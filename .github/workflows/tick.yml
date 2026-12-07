@@ -69,7 +69,13 @@ jobs:
           set -euo pipefail
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet --no-cache-dir --only-binary=:all: pillow imageio-ffmpeg numpy
-          python -m pip install --quiet "faster-whisper>=1.1" "av>=12" ||
+          # torch from the CPU index in its own call - the default wheel is
+          # several gigabytes of CUDA that never runs here. It is only needed
+          # as the offline fallback translator, so a failure is not fatal: the
+          # free endpoint is tried first and usually answers.
+          python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu ||
+            echo "::warning::torch unavailable; translation falls back to the web endpoint only"
+          python -m pip install --quiet "faster-whisper>=1.1" "av>=12" "transformers>=4.40" sentencepiece ||
             echo "::warning::speech models unavailable in this run; text posts still go out"
 
       - name: Install the Buffer CLI

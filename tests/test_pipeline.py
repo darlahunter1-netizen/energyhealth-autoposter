@@ -1155,3 +1155,35 @@ def test_due_says_yes_when_a_built_day_waits(tmp_path, monkeypatch):
     content.mkdir(parents=True)
     (content / "queue.json").write_text(json.dumps([{"role": "story"}]), encoding="utf-8")
     assert cli.cmd_due(config, type("A", (), {})()) == 0
+
+
+def test_a_post_too_short_for_a_carousel_does_not_kill_the_day(tmp_path, monkeypatch):
+    """One unbuildable post must not take the rest of the day with it."""
+    from rizhiykot_health import build, planner, translate
+
+    config = Config.from_env({}, workdir=tmp_path)
+    short = planner.plan  # noqa: F841 - keeps the import honest
+    slot = planner.Slot("2026-12-09", "19:00", "carousel", 77)
+
+    def boom(*a, **k):
+        raise planner.PlanError("post is too short to become a carousel")
+    monkeypatch.setattr(build, "build_carousel", boom)
+
+    built = build.build_day(config, [slot])
+    assert len(built) == 1
+    assert built[0].errors and "too short" in built[0].errors[0]
+    assert built[0].media == []
+
+
+def test_one_wall_of_text_becomes_a_carousel():
+    """The most common shape in the channel: a single paragraph testimonial."""
+    from rizhiykot_health import planner
+
+    text = ("Пять лет я просыпалась с мыслью, что уже устала. Кофе не помогал. "
+            "Я начала с одного: каждый вечер в десять телефон оставался в другой "
+            "комнате. Через две недели я впервые за годы проснулась до будильника "
+            "и поняла, что силы не заканчиваются к обеду.")
+    outline = planner.split_text_post(text)
+    assert len(outline["slides"]) >= 1
+    assert outline["title"]
+    assert outline["closing"]

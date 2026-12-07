@@ -224,6 +224,10 @@ def _slide_alts(brand: dict, outline: dict, count: int) -> list[str]:
 BUILDERS = {"reel": build_reel, "carousel": build_carousel, "story": build_story}
 
 
+def _skip_reason(build_error: Exception, post_id: int) -> str:
+    return f"message {post_id}: {build_error}"
+
+
 def build_day(config: Config, slots: list[planner.Slot], model: str = "small",
               translate_only: bool = False) -> list[Built]:
     """Build everything planned for one day into media/<date>/<role>-<source>/.
@@ -261,7 +265,12 @@ def build_day(config: Config, slots: list[planner.Slot], model: str = "small",
             item.time = slot.time
             built.append(item)
         except (BuildError, speech.SpeechError, reel.ReelError,
-                carousel.CarouselError, translate.TranslateError) as exc:
+                carousel.CarouselError, translate.TranslateError,
+                planner.PlanError) as exc:
+            # A short or shapeless post is a fact about the channel, not a
+            # crash: yesterday's five-line announcement came back as a
+            # traceback and took the whole day with it. One unbuildable slot
+            # is skipped and named; the rest of the day still ships.
             built.append(Built(date=slot.date, role=slot.role, time=slot.time,
                                media=[], caption="", source_id=slot.source_id,
                                errors=[str(exc)]))
