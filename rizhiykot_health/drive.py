@@ -1,0 +1,175 @@
+"""Testimonials that live in a shared Google Drive folder.
+
+The channel is a private group, and Telegram hands a bot nothing that was
+posted before it joined. The owner's own archive of testimonial videos sits in
+a Drive folder instead, so that is a second source of material: the same
+folder, the same files, and the same queue every other source feeds.
+
+A folder shared "anyone with the link can view" needs no credentials at all -
+`embeddedfolderview` lists the file ids and `drive.usercontent` serves the
+bytes - which matters here because the runner has no Google account. Files
+that are not public are skipped with a reason rather than failing the run: one
+private file in a folder must not stop a day's post.
+"""
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+LIST_URL = "https://drive.google.com/embeddedfolderview?id={folder}#list"
+FILE_URL = "https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
+ENTRY = re.compile(r'id="entry-([A-Za-z0-9_-]{20,})"')
+
+# A testimonial longer than this is a workshop recording, not a post; shorter
+# than the first, it is a fragment with no story in it. The range is generous
+# on purpose - the clip is trimmed later, not rejected here.
+MIN_BYTES = 200_000
+MAX_BYTES = 120_000_000
+
+
+class DriveError(Exception):
+    """The folder could not be read at all."""
+
+
+@dataclass
+class DriveFile:
+    file_id: str
+    name: str = ""
+
+
+def folder_id(value: str) -> str:
+    """Accept a folder URL or a bare id and return the id.
+
+    The owner pastes a link; the config holds an id. Both must work, because
+    the same value is written by hand in one place and by an install script in
+    the other.
+    """
+    value = (value or "").strip()
+    if not value:
+        return ""
+    match = re.search(r"/folders/([A-Za-z0-9_-]{10,})", value)
+    if match:
+        return match.group(1)
+    match = re.search(r"[?&]id=([A-Za-z0-9_-]{10,})", value)
+    if match:
+        return match.group(1)
+    return value
+
+
+def list_files(folder: str, timeout: int = 30) -> list[DriveFile]:
+    """Every file id in a folder shared by link, in Google's own order."""
+    folder = folder_id(folder)
+    if not folder:
+        return []
+    url = LIST_URL.format(folder=urllib.parse.quote(folder))
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            page = response.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise DriveError(f"cannot read the Drive folder {folder}: {exc}") from exc
+    ids = list(dict.fromkeys(ENTRY.findall(page)))
+    if not ids:
+        # An empty page is indistinguishable from a folder that is no longer
+        # shared, and those mean opposite things, so the caller is told.
+        raise DriveError(
+            f"the Drive folder {folder} lists no files; it may no longer be "
+            "shared with anyone who has the link")
+    return [DriveFile(file_id=file_id) for file_id in ids]
+
+
+def download(file_id: str, out: Path, timeout: int = 300) -> Path:
+    """Fetch one file. Its real size decides whether it is usable."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    url = FILE_URL.format(file_id=urllib.parse.quote(file_id))
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        data = response.read()
+    out.write_bytes(data)
+    return out
+
+
+def id_for(file_id: str) -> int:
+    """A stable queue number for a Drive file.
+
+    Every other source identifies material by a Telegram message id; the queue,
+    the planner and the `used` list are all keyed by that number. A Drive id is
+    a string, so it is hashed into the same space. The range is high enough
+    that a real message id cannot collide with it, and the hash is stable
+    across runs, which is what stops the same clip being published twice.
+    """
+    import hashlib
+
+    digest = hashlib.sha1(file_id.encode("utf-8")).hexdigest()
+    return 6_000_000_000 + int(digest[:9], 16)
+
+
+def sync(config, state: dict, limit: int = 1) -> dict:
+    """Bring the Drive folder into the queue. Returns a small report.
+
+    Idempotent: a clip already downloaded or already used is skipped, so the
+    tick can call this every five minutes without fetching anything twice.
+
+    `limit` is deliberately small. The folder is the archive and Drive is where
+    the bytes live; a day's post needs exactly one testimonial, so downloading
+    the whole folder on every run would put a couple of hundred megabytes
+    through the runner to render twenty seconds of video. One clip per run,
+    taken as the day needs it.
+    """
+    from . import intake
+
+    report = {"listed": 0, "taken": 0, "skipped": 0, "errors": []}
+    folder = folder_id(getattr(config, "drive_folder", "") or "")
+    if not folder:
+        return report
+    try:
+        files = list_files(folder)
+    except DriveError as exc:
+        report["errors"].append(str(exc))
+        return report
+    report["listed"] = len(files)
+
+    for item in files:
+        if report["taken"] >= limit:
+            break
+        message_id = id_for(item.file_id)
+        if intake.is_known(state, message_id):
+            report["skipped"] += 1
+            continue
+        folder_path = intake.inbox_dir(config, message_id)
+        video = folder_path / "raw.mp4"
+        if video.exists() and video.stat().st_size >= MIN_BYTES:
+            intake.queue_from_inbox(config, state)
+            report["taken"] += 1
+            continue
+        try:
+            download(item.file_id, video)
+        except (urllib.error.URLError, TimeoutError) as exc:
+            report["errors"].append(f"{item.file_id}: {exc}")
+            continue
+        size = video.stat().st_size if video.exists() else 0
+        if not MIN_BYTES <= size <= MAX_BYTES:
+            # Not a testimonial: a still image, a document, a truncated file.
+            video.unlink(missing_ok=True)
+            report["skipped"] += 1
+            continue
+        report["taken"] += 1
+
+    if report["taken"]:
+        intake.queue_from_inbox(config, state)
+    return report
+
+
+def summary(report: dict) -> str:
+    if not report.get("listed"):
+        return "drive: nothing to look at"
+    line = (f"drive: {report['listed']} file(s) in the folder, "
+            f"{report['taken']} taken, {report['skipped']} already had")
+    if report["errors"]:
+        line += f"; {len(report['errors'])} problem(s): " + "; ".join(report["errors"][:2])
+    return line

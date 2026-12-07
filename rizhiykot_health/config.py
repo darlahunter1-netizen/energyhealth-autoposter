@@ -26,6 +26,10 @@ class Config:
     telegram_channel: str = ""        # @abouthealthvlg
     telegram_session: str = ""
     telegram_token: str = ""          # the bot that sits in the channel and feeds the queue
+    # A Google Drive folder of testimonials, shared by link. Telegram gives a
+    # bot nothing that was posted before it joined, and the channel's archive
+    # is exactly that; the owner's folder is where it lives.
+    drive_folder: str = ""
     handle: str = "@abouthealth.en"
     workdir: Path = field(default_factory=lambda: Path(".").resolve())
     story_slots: tuple[str, ...] = ("09:30", "13:00", "18:30")
@@ -47,6 +51,7 @@ class Config:
             telegram_channel=env.get("TELEGRAM_CHANNEL", "@abouthealthvlg"),
             telegram_session=env.get("TELEGRAM_SESSION", ""),
             telegram_token=env.get("TELEGRAM_BOT_TOKEN", ""),
+            drive_folder=env.get("HEALTH_DRIVE_FOLDER", ""),
             handle=env.get("HEALTH_HANDLE", "@abouthealth.en"),
             workdir=workdir or Path(env.get("HEALTH_WORKDIR", ".")).resolve(),
             story_slots=tuple(s.strip() for s in slots.split(",") if s.strip()),

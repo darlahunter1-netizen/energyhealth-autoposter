@@ -95,7 +95,15 @@ jobs:
 
       - name: Take what the channel posted
         if: steps.gate.outputs.needed == 'yes'
-        run: python -m rizhiykot_health.cli watch --rounds 2 --timeout 25
+        env:
+          HEALTH_DRIVE_FOLDER: ${{ vars.HEALTH_DRIVE_FOLDER }}
+        run: |
+          python -m rizhiykot_health.cli watch --rounds 2 --timeout 25
+          # The channel's archive is closed to a bot; the owner's Drive folder
+          # is not, and it holds the testimonials posted before the bot joined.
+          if [ -n "$HEALTH_DRIVE_FOLDER" ]; then
+            python -m rizhiykot_health.cli drive || true
+          fi
 
       - name: Build and schedule today
         if: steps.gate.outputs.needed == 'yes'

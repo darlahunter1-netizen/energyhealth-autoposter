@@ -58,6 +58,9 @@ Settings → Secrets and variables → Actions → **Variables**.
 | `HEALTH_TELEGRAM_CHANNEL` | `@abouthealthvlg` | источник |
 | `HEALTH_TZ_OFFSET` | `7` | часовой пояс канала (Бангкок) |
 | `HEALTH_LIVE` | **не создавать, пока не готовы** | `true` превращает ежедневный прогон из репетиции в реальную публикацию |
+| `HEALTH_DRIVE_FOLDER` | id папки или ссылка | архив видеоотзывов в Google Диске: Telegram не отдаёт боту то, что опубликовано до его добавления, а папка — отдаёт |
+
+`HEALTH_DRIVE_FOLDER` берётся из ссылки на папку: `https://drive.google.com/drive/folders/1gR8…` — годится и целиком ссылка, и один id. Папка должна быть открыта «всем, у кого есть ссылка»: ключей у прогона нет и не нужно.
 
 ## 3. Первый прогон
 

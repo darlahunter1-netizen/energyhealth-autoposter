@@ -316,6 +316,18 @@ def cmd_publish(config: Config, args) -> int:
     return 1 if failed else 0
 
 
+def cmd_drive(config: Config, args) -> int:
+    """Pull the owner's Drive folder into the queue. Exit 0 if anything came."""
+    from . import drive as drive_module
+    from . import intake
+
+    state, path = _state(config)
+    report = drive_module.sync(config, state, limit=getattr(args, "limit", 1))
+    planner.save_state(path, state)
+    print(drive_module.summary(report))
+    return 1 if report["errors"] else 0
+
+
 def cmd_due(config: Config, args) -> int:
     """Is there anything for this run to do? Exit 0 = yes, 1 = no.
 
@@ -338,6 +350,19 @@ def cmd_due(config: Config, args) -> int:
     if tg["pending"]:
         print(f"due: {len(tg['pending'])} post(s) waiting to be built")
         return 0
+    # A Drive folder is material too, and it must be noticed by the cheap gate
+    # rather than discovered after the expensive steps have been skipped.
+    if getattr(config, "drive_folder", ""):
+        try:
+            from . import drive as drive_module
+
+            files = drive_module.list_files(config.drive_folder)
+            fresh = [f for f in files if not intake.is_known(state, drive_module.id_for(f.file_id))]
+            if fresh:
+                print(f"due: {len(fresh)} file(s) waiting in the Drive folder")
+                return 0
+        except Exception as exc:
+            print(f"drive: cannot list the folder ({exc})")
     if not config.telegram_token:
         print("not due: no telegram token to ask with")
         return 1
@@ -396,6 +421,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workdir", default="",
                         help="defaults to HEALTH_WORKDIR, then the current folder")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("drive", help="pull the owner's Drive folder into the queue")
+    p.add_argument("--limit", type=int, default=1,
+                   help="how many new clips to fetch (one is enough for a day)")
+    p.set_defaults(func=cmd_drive)
 
     p = sub.add_parser("watch", help="poll the channel and queue every new post")
     p.add_argument("--rounds", type=int, default=1,
