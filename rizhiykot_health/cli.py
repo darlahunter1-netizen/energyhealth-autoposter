@@ -217,8 +217,12 @@ def cmd_publish(config: Config, args) -> int:
     """
     queue_path = config.paths()["content"] / "queue.json"
     if not queue_path.exists():
-        print("no queue.json; run build first")
-        return 1
+        # Nothing was built today, which is the normal state of a channel that
+        # has been quiet. A scheduled run must report that as a fact, not as a
+        # red X every morning - an alarm that is always on is not an alarm.
+        print("nothing to publish: no post was built for today. "
+              "The channel has produced no new material since the last run.")
+        return 0
     queue = json.loads(queue_path.read_text(encoding="utf-8"))
     live = args.confirm == "PUBLISH"
 

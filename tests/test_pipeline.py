@@ -1045,3 +1045,14 @@ def test_a_quiet_channel_is_not_a_failed_run(tmp_path, monkeypatch):
     empty = Config.from_env({}, workdir=tmp_path / "fresh")
     code = cli.cmd_plan(empty, type("A", (), {"days": 1, "start": "2026-12-09"})())
     assert code == 0, "a fresh install is also not a failure"
+
+
+def test_publishing_an_empty_day_is_a_no_op_not_a_failure(tmp_path):
+    from rizhiykot_health import cli
+
+    config = Config.from_env({"BUFFER_API_KEY": "k",
+                              "HEALTH_INSTAGRAM_CHANNEL_ID": "c"}, workdir=tmp_path)
+    code = cli.cmd_publish(config, type("A", (), {"confirm": "PUBLISH",
+                                                  "upload": False,
+                                                  "save_payload": False})())
+    assert code == 0
