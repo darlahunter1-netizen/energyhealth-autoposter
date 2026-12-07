@@ -242,7 +242,10 @@ jobs:
           python -m rizhiykot_health.cli watch --rounds 2 --timeout 25
           # The channel's archive is closed to a bot; the owner's Drive folder
           # is not, and it holds the testimonials posted before the bot joined.
-          if [ -n "$HEALTH_DRIVE_FOLDER" ]; then
+          # A day already planned needs no new material: downloading a clip and
+          # transcribing it to reject it is a minute of runner time for nothing.
+          if [ -n "$HEALTH_DRIVE_FOLDER" ] && \
+             [ "$(python -c "import json;print(len(json.load(open('content/queue.json'))))" 2>/dev/null || echo 0)" = "0" ]; then
             python -m rizhiykot_health.cli drive || true
           fi
 
