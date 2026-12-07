@@ -1126,3 +1126,32 @@ def test_a_story_never_ends_mid_sentence():
     assert cut.endswith((".", "...")), cut
     assert len(cut.split()) >= 5, cut
     assert not cut.rstrip(".").endswith((" and", " or", " the", " to")), cut
+
+
+def test_due_says_no_when_the_channel_is_quiet(tmp_path, monkeypatch):
+    """Most knocks of the outside clock must cost almost nothing."""
+    from rizhiykot_health import cli, telegram
+
+    monkeypatch.setattr(telegram, "_call", lambda *a, **k: [])
+    config = Config.from_env({"TELEGRAM_BOT_TOKEN": "t"}, workdir=tmp_path)
+    assert cli.cmd_due(config, type("A", (), {})()) == 1
+
+
+def test_due_says_yes_when_a_post_arrived(tmp_path, monkeypatch):
+    from rizhiykot_health import cli, telegram
+
+    monkeypatch.setattr(telegram, "_call", lambda *a, **k: [{"update_id": 9}])
+    config = Config.from_env({"TELEGRAM_BOT_TOKEN": "t"}, workdir=tmp_path)
+    assert cli.cmd_due(config, type("A", (), {})()) == 0
+
+
+def test_due_says_yes_when_a_built_day_waits(tmp_path, monkeypatch):
+    import json
+    from rizhiykot_health import cli, telegram
+
+    monkeypatch.setattr(telegram, "_call", lambda *a, **k: [])
+    config = Config.from_env({}, workdir=tmp_path)
+    content = tmp_path / "content"
+    content.mkdir(parents=True)
+    (content / "queue.json").write_text(json.dumps([{"role": "story"}]), encoding="utf-8")
+    assert cli.cmd_due(config, type("A", (), {})()) == 0

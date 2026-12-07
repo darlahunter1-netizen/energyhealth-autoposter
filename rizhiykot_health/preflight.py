@@ -147,7 +147,7 @@ def check_media_branch() -> list[Check]:
                         f"{repo.repo}#{repo.branch} is writable; a file will be "
                         f"served from https://raw.githubusercontent.com/"
                         f"{repo.repo}/{repo.branch}/...")]
-        checks.append(check_public_fetch(repo, "media/.keep"))
+        checks.append(check_public_fetch(repo, ".keep"))
         return checks
     except media.MediaError as exc:
         detail = str(exc)

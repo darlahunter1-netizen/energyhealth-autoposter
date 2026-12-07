@@ -310,6 +310,49 @@ def cmd_publish(config: Config, args) -> int:
     return 1 if failed else 0
 
 
+def cmd_due(config: Config, args) -> int:
+    """Is there anything for this run to do? Exit 0 = yes, 1 = no.
+
+    The outside clock knocks every five minutes. Most knocks land on a channel
+    that has been quiet and a day that is already built, and those must cost a
+    couple of API calls, not ten minutes of rendering. One getUpdates with a
+    zero timeout answers "did anything arrive" without acknowledging or
+    downloading anything, so asking is harmless.
+    """
+    queue_path = config.paths()["content"] / "queue.json"
+    if queue_path.exists():
+        try:
+            if json.loads(queue_path.read_text(encoding="utf-8")):
+                print("due: a built day is waiting to be published")
+                return 0
+        except (json.JSONDecodeError, OSError):
+            pass
+    state, _ = _state(config)
+    tg = intake.tg_state(state)
+    if tg["pending"]:
+        print(f"due: {len(tg['pending'])} post(s) waiting to be built")
+        return 0
+    if not config.telegram_token:
+        print("not due: no telegram token to ask with")
+        return 1
+    try:
+        updates = telegram._call(config.telegram_token, "getUpdates",
+                                 {"offset": tg["offset"], "timeout": 0,
+                                  "limit": 1,
+                                  "allowed_updates": ["message", "channel_post"]},
+                                 timeout=20)
+    except telegram.TelegramError as exc:
+        # If the question cannot be asked, assume there is work: a missed post
+        # costs a day, a wasted run costs a minute.
+        print(f"due: cannot ask the channel ({exc}) - running to be safe")
+        return 0
+    if updates:
+        print("due: the channel has a new post")
+        return 0
+    print("not due: nothing new in the channel, nothing waiting to publish")
+    return 1
+
+
 def cmd_check(config: Config, args) -> int:
     """Every built file opens and is the size its format promises."""
     media_root = config.paths()["media"]

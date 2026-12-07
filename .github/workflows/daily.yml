@@ -16,11 +16,11 @@ name: Энергии Здоровья → Instagram
 
 on:
   schedule:
-    # every 15 minutes during the waking day, hourly at night. Telegram holds an
-    # unread update for 24 hours, so the night gap loses nothing; it only spares
-    # the repository a hundred commits a day for a channel that is asleep.
-    - cron: "*/15 2-16 * * *"
-    - cron: "7 17-23,0,1 * * *"
+    # Backup only. The real clock is the outside one in tick.yml, because this
+    # repository's scheduled runs were dropped for hours at a time while the
+    # workflow reported "active". If GitHub ever does fire these, the work is
+    # harmless: intake is idempotent and publishing refuses a taken slot.
+    - cron: "23 5,11,17 * * *"
     # 01:15 UTC = 08:15 Asia/Bangkok: build and schedule today
     - cron: "15 1 * * *"
   workflow_dispatch:
