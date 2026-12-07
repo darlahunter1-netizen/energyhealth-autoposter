@@ -1216,3 +1216,19 @@ def test_the_cheap_gate_needs_nothing_heavy(tmp_path, monkeypatch):
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                        cwd=str(__import__("pathlib").Path(__file__).resolve().parents[1]))
     assert r.returncode == 0, r.stderr[-600:]
+
+
+def test_a_slot_that_has_passed_moves_to_tomorrow():
+    """A late build must not hand Buffer a time that is already gone."""
+    from datetime import datetime, timedelta, timezone
+    from rizhiykot_health.publish import next_free_day
+
+    now = datetime.now(timezone.utc)
+    past = (now - timedelta(hours=3)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    moved = next_free_day(past, "19:00", 7)
+    assert moved and moved > now.isoformat()[:19] + "Z"
+    local = datetime.fromisoformat(moved.replace("Z", "+00:00")) + timedelta(hours=7)
+    assert local.strftime("%H:%M") == "19:00", local
+
+    future = (now + timedelta(hours=5)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    assert next_free_day(future, "19:00", 7) is None

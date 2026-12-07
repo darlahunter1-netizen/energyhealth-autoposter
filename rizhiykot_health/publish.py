@@ -170,6 +170,37 @@ def write_plan(posts: list[dict], out: Path) -> Path:
     return out
 
 
+def next_free_day(due_at: str, slot_time: str, offset: float) -> str | None:
+    """The slot, moved to the first day on which it is still in the future.
+
+    A build that runs late - the first tick of a day at 23:47, or a recovery
+    run the morning after - would otherwise hand Buffer a time that has passed.
+    Buffer answers "Scheduled time must be in the future", the post never
+    appears, and the material looks lost. Moving it to the next day keeps both
+    the post and the hour the audience expects.
+
+    `slot_time` is the wall-clock hour in the account's own time zone, exactly
+    as the planner wrote it, so "19:00" stays 19:00 after the move.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    tz = timezone(timedelta(hours=offset))
+    due = datetime.fromisoformat(due_at.replace("Z", "+00:00"))
+    now = datetime.now(timezone.utc)
+    if due > now + timedelta(minutes=1):
+        return None
+    hour, _, minute = slot_time.partition(":")
+    day = datetime.now(tz).date()
+    for _ in range(8):
+        candidate = datetime(day.year, day.month, day.day, int(hour),
+                             int(minute or 0), tzinfo=tz)
+        if candidate.astimezone(timezone.utc) > now + timedelta(minutes=1):
+            return (candidate.astimezone(timezone.utc)
+                    .isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+        day += timedelta(days=1)
+    return None
+
+
 def send(config: Config, payload: dict, dry_run: bool = True,
          payload_path: Path | None = None) -> str:
     """Hand one payload to the Buffer CLI, or explain why it will not go.
@@ -192,6 +223,15 @@ def send(config: Config, payload: dict, dry_run: bool = True,
         channel = buffer_cli.resolve_channel(config.buffer_key, org_id, config.handle)
         channel_id = channel.id
     payload["channelId"] = channel_id
+
+    from datetime import datetime, timedelta
+
+    due_dt = datetime.fromisoformat(payload["dueAt"].replace("Z", "+00:00"))
+    slot_time = (due_dt + timedelta(hours=config.timezone_offset)).strftime("%H:%M")
+    moved = next_free_day(payload["dueAt"], slot_time, config.timezone_offset)
+    if moved:
+        print(f"  slot {payload['dueAt']} is in the past - moving it to {moved}")
+        payload["dueAt"] = moved
 
     scheduled = buffer_cli.list_posts(config.buffer_key, org_id, channel_id)
     if buffer_cli.slot_is_taken(scheduled, payload["dueAt"], channel_id):

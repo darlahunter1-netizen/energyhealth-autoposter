@@ -90,7 +90,7 @@ jobs:
         if: steps.gate.outputs.needed == 'yes'
         run: |
           set -uo pipefail
-          python -m rizhiykot_health.cli plan --days 1 --start "$(TZ=Asia/Bangkok date +%F)" || true
+          python -m rizhiykot_health.cli plan --days 1 --start "$(python -c 'import os,datetime;print((datetime.datetime.utcnow()+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))).strftime("%Y-%m-%d"))')" || true
           python -m rizhiykot_health.cli build || true
           python -m rizhiykot_health.cli preflight || {
             echo "::error::preflight failed - refusing to publish"; exit 1; }

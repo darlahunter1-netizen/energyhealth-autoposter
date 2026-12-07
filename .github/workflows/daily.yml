@@ -21,7 +21,7 @@ on:
     # workflow reported "active". If GitHub ever does fire these, the work is
     # harmless: intake is idempotent and publishing refuses a taken slot.
     - cron: "23 5,11,17 * * *"
-    # 01:15 UTC = 08:15 Asia/Bangkok: build and schedule today
+    # 01:15 UTC = 08:15 in the account time zone (HEALTH_TZ_OFFSET=7)
     - cron: "15 1 * * *"
   workflow_dispatch:
     inputs:
@@ -129,7 +129,7 @@ jobs:
       - name: Build today
         if: github.event.inputs.job == 'build' || (github.event.inputs.job == '' && github.event.schedule == '15 1 * * *')
         run: |
-          python -m rizhiykot_health.cli plan --days 1 --start "$(TZ=Asia/Bangkok date +%F)"
+          python -m rizhiykot_health.cli plan --days 1 --start "$(python -c 'import os,datetime;print((datetime.datetime.utcnow()+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))).strftime("%Y-%m-%d"))')"
           python -m rizhiykot_health.cli build
 
       - name: Publish
@@ -152,7 +152,7 @@ jobs:
           # fresh checkout, and after a failed day it holds yesterday's slots -
           # which must not be handed to Buffer under today's date. Building
           # first turns "nothing new in the channel" into a truthful no-op.
-          python -m rizhiykot_health.cli plan --days 1 --start "$(TZ=Asia/Bangkok date +%F)" || true
+          python -m rizhiykot_health.cli plan --days 1 --start "$(python -c 'import os,datetime;print((datetime.datetime.utcnow()+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))).strftime("%Y-%m-%d"))')" || true
           python -m rizhiykot_health.cli build || true
 
           live=false
