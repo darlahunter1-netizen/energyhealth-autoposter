@@ -109,6 +109,44 @@ def id_for(file_id: str) -> int:
     return 6_000_000_000 + int(digest[:9], 16)
 
 
+# What a testimonial sounds like, in the words these clips actually use. The
+# folder holds 13 files and they are not all testimonials: drive-08 is a
+# motivational monologue about psychology with no client in it, and it was
+# picked for a day of Stories simply because Google listed it first. A clip is
+# chosen by what is said in it, not by its position in the folder.
+_TESTIMONIAL_WORDS = (
+    "массаж", "массажист", "отзыв", "понравилось", "рекомендую", "благодарю",
+    "спасибо", "ощущен", "тело", "мышц", "расслаб", "клиент", "пришл",
+    "приходила", "пришел", "сеанс", "работа", "настя", "катерина", "марина",
+    "наталья", "дмитрий", "владимир", "надежда", "девочк", "женщин",
+)
+# Words that mark a clip as something other than a testimonial: a lecture, a
+# quote board, a motivational monologue.
+_NOT_A_TESTIMONIAL = (
+    "психология", "ты – это", "ты - это", "твои мысли", "привычка", "эмоции",
+    "мотивация", "цитата", "лайфхак", "совет дня",
+)
+
+
+def testimonial_score(text: str) -> int:
+    """How much this transcript reads like a client talking about a massage.
+
+    Positive evidence is a client vocabulary ("I liked it", "I recommend",
+    "thank you"); negative evidence is a lecture ("psychology in 30 seconds",
+    "your thoughts are you"). The score is deliberately simple: it exists to
+    tell a testimonial from a monologue, not to rank two good testimonials.
+    """
+    lowered = (text or "").lower()
+    if not lowered.strip():
+        return 0
+    if any(phrase in lowered for phrase in _NOT_A_TESTIMONIAL):
+        return -10
+    hits = sum(1 for word in _TESTIMONIAL_WORDS if word in lowered)
+    # A first-person account is the thing itself: "мне понравилось" is a client
+    # speaking, and a clip without one is commentary about massage.
+    return hits + (2 if ("мне " in lowered or " я " in lowered) else 0)
+
+
 def sync(config, state: dict, limit: int = 1) -> dict:
     """Bring the Drive folder into the queue. Returns a small report.
 
@@ -153,6 +191,16 @@ def sync(config, state: dict, limit: int = 1) -> dict:
             report["errors"].append(f"{item.file_id}: {exc}")
             continue
         size = video.stat().st_size if video.exists() else 0
+        if MIN_BYTES <= size <= MAX_BYTES and not _looks_like_a_testimonial(video):
+            # The owner's archive is not a curated set: a monologue about
+            # psychology sits next to the client videos. Publishing that on a
+            # day of Stories is worse than publishing nothing, so it is
+            # dropped here and marked used, or every run would pull it again.
+            video.unlink(missing_ok=True)
+            state.setdefault("used", []).append(message_id)
+            report["skipped"] += 1
+            print(f"  drive: {item.file_id[:12]} is not a testimonial, skipped")
+            continue
         if not MIN_BYTES <= size <= MAX_BYTES:
             # Not a testimonial: a still image, a document, a truncated file.
             video.unlink(missing_ok=True)
@@ -245,3 +293,23 @@ def mark_topic(state: dict, topic: dict, total: int) -> None:
     # Kept at one cycle: the next time every topic is spent, the oldest falls
     # off and the rotation starts over instead of growing forever.
     state["topics_used"] = used[-max(1, total):]
+
+
+def _looks_like_a_testimonial(video: Path) -> bool:
+    """Is the speech in this clip a client talking about a massage?
+
+    Runs the cheap ASR model on one clip, which is a few seconds of work, and
+    says yes when the transcript reads like a testimonial. A failure to hear
+    anything is *not* evidence either way: an unreadable clip is left for the
+    real pipeline, which has a model big enough to try properly.
+    """
+    from . import speech
+
+    try:
+        heard = speech.transcribe(video, "base")
+    except Exception:                      # noqa: BLE001 - never block a day
+        return True
+    text = " ".join(segment.ru for segment in heard)
+    if not text.strip():
+        return True
+    return testimonial_score(text) >= 0

@@ -1499,3 +1499,23 @@ def test_three_stories_of_a_day_never_say_the_same_thing_twice():
     c = "I always get very nervous here about different massages."
     assert _sameness(a) == _sameness(b)
     assert _sameness(a) != _sameness(c)
+
+
+def test_a_monologue_is_not_mistaken_for_a_testimonial():
+    """The Drive folder holds one clip that is not a client testimonial.
+
+    drive-08 is "psychology in 30 seconds" - a motivational monologue. It was
+    picked for a day of Stories because Google listed it first, and the Stories
+    said "You know, you live in the future" under a photo of a woman in a bath
+    towel. A clip is chosen by what is said in it.
+    """
+    from rizhiykot_health.drive import testimonial_score
+
+    testimonial = ("Мне очень понравилось, рекомендую всем приходить на массаж. "
+                   "Благодарю вас, очень приятно.")
+    monologue = ("Вся психология за 30 секунд. Ты – это твои мысли. "
+                 "Привычка сильнее мотивации. Твоё прошлое – это книга.")
+    assert testimonial_score(testimonial) > 0
+    assert testimonial_score(monologue) < 0
+    # a clip nobody heard is not evidence of anything
+    assert testimonial_score("") == 0
