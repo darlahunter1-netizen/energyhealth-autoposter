@@ -20,24 +20,17 @@
     64176778952,
     67351038638,
     68048176064,
+    68843146091,
     71674070758
   ],
-  "planned": [],
+  "planned": [
+    68843146091,
+    68843146091,
+    45738636100
+  ],
   "tg": {
     "offset": 120975432,
-    "pending": [
-      {
-        "message_id": 68843146091,
-        "date": "0",
-        "text": "",
-        "file_id": "",
-        "local_video": true,
-        "duration": 0.0,
-        "thread_id": 0,
-        "attempts": 0,
-        "last_error": ""
-      }
-    ],
+    "pending": [],
     "seen": [
       726
     ]
@@ -48,6 +41,7 @@
     "walking",
     "breakfast",
     "evening-light",
-    "stress-cortisol"
+    "stress-cortisol",
+    "hydration"
   ]
 }
