@@ -18,11 +18,11 @@
     71674070758
   ],
   "planned": [
-    29987505021,
-    29987505021,
-    29987505021,
-    29987505021,
-    54758242443
+    726,
+    726,
+    726,
+    726,
+    18355895502
   ],
   "tg": {
     "offset": 120975432,
@@ -34,7 +34,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC1msX7lRppC2BAAFqYQXFKMlw8mOxogACj7IAAg6OwUj_M0dMEItfND0E",
         "duration": 110.0,
         "thread_id": 317,
-        "attempts": 1,
+        "attempts": 2,
         "last_error": "getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'"
       }
     ],
@@ -43,13 +43,6 @@
     ]
   },
   "topics_used": [
-    "sleep-debt",
-    "afternoon-crash",
-    "walking",
-    "breakfast",
-    "evening-light",
-    "stress-cortisol",
-    "hydration",
-    "steps"
+    "sleep-debt"
   ]
 }
