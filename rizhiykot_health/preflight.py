@@ -37,6 +37,19 @@ class Check:
         return f"{mark} {self.name}: {self.detail}"
 
 
+def _network_trouble(exc: Exception) -> bool:
+    """Was this a dropped connection rather than an answer from Telegram?
+
+    The distinction matters: "Connection reset by peer" is the runner's network
+    and retries by itself; "Bad Request: chat not found" is a configuration
+    mistake that must stop the run.
+    """
+    text = str(exc).lower()
+    return any(mark in text for mark in (
+        "connection reset", "timed out", "timeout", "connection refused",
+        "temporary failure", "name or service not known", "urlopen error",
+        "remote end closed", "broken pipe"))
+
 def check_telegram(config: Config) -> list[Check]:
     if not config.telegram_token:
         return [Check("telegram token", FAIL,
@@ -53,6 +66,14 @@ def check_telegram(config: Config) -> list[Check]:
         chat = telegram._call(config.telegram_token, "getChat",
                               {"chat_id": config.telegram_channel})
     except telegram.TelegramError as exc:
+        # A dropped connection while asking Telegram about the channel says
+        # nothing about whether the account can publish. It is a warning, not
+        # a stop: refusing to publish over it cost a whole day of posts, and
+        # the channel is not even needed - the material is already downloaded.
+        # A wrong channel id is a different thing and still fails below.
+        if _network_trouble(exc):
+            return out + [Check("source channel", WARN,
+                                f"could not ask Telegram right now: {exc}")]
         return out + [Check("source channel", FAIL, f"getChat failed: {exc}")]
 
     out.append(Check("source channel", OK,

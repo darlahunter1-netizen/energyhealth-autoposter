@@ -12,6 +12,7 @@ the bigger Reels: a quote, a poll, a 15-second cut of yesterday's testimonial.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 from . import brand as brand_file
@@ -239,9 +240,24 @@ def send(config: Config, payload: dict, dry_run: bool = True,
 
     path = payload_path or (config.workdir / "content" / "payloads"
                             / f"{role}-{payload['dueAt'].replace(':', '')}.json")
-    code, out, err = buffer_cli.create_post(
-        payload, path, dry_run=False,
-        env={"BUFFER_API_KEY": config.buffer_key})
+    # Buffer's endpoint drops connections often enough to matter: a single
+    # reset used to end the day with nothing published. Three tries with a
+    # short pause between them, and the slot check above means a retry cannot
+    # create the same post twice.
+    code, out, err = 1, "", ""
+    for attempt in range(3):
+        code, out, err = buffer_cli.create_post(
+            payload, path, dry_run=False,
+            env={"BUFFER_API_KEY": config.buffer_key})
+        if code == 0:
+            break
+        text = f"{err or out}".lower()
+        if not any(mark in text for mark in ("reset", "timeout", "timed out",
+                                             "connection", "temporarily")):
+            break
+        if attempt < 2:
+            print(f"  buffer: attempt {attempt + 1} failed ({text.strip()[:60]}); retrying")
+            time.sleep(5 * (attempt + 1))
     if code != 0:
         raise PostError(f"buffer posts create failed ({code}): "
                         f"{(err or out).strip()[:300]}")
