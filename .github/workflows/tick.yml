@@ -9,6 +9,11 @@ name: tick
 # API calls whether anything arrived, and the expensive steps are gated on it.
 on:
   workflow_dispatch:
+    inputs:
+      plan_date:
+        description: 'Day to plan, YYYY-MM-DD. Empty plans tomorrow.'
+        required: false
+        default: ''
   repository_dispatch:
     types: [tick]
 
@@ -292,7 +297,14 @@ jobs:
           # full day of ticks to be retried.
           tomorrow=$(python -c 'import os,datetime;print((datetime.datetime.now(datetime.UTC)+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))+datetime.timedelta(days=1)).strftime("%Y-%m-%d"))')
           echo "account date: $today, planning: $tomorrow"
-          python -m rizhiykot_health.cli plan --days 1 --start "$tomorrow" || true
+          # A day that lost one slot - a Reel refused for its size, a Story
+          # that hit a network reset - is repaired by naming it here. The
+          # planner skips the slots Buffer already holds, so this fills the
+          # hole instead of duplicating the day.
+          target="${{ inputs.plan_date }}"
+          [ -n "$target" ] || target="$tomorrow"
+          echo "planning for: $target"
+          python -m rizhiykot_health.cli plan --days 1 --start "$target" || true
           python -m rizhiykot_health.cli build || true
           python -m rizhiykot_health.cli preflight || {
             echo "::error::preflight failed - refusing to publish"; exit 1; }
