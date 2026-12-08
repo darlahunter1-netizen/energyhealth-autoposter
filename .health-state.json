@@ -24,7 +24,19 @@
   "planned": [],
   "tg": {
     "offset": 120975432,
-    "pending": [],
+    "pending": [
+      {
+        "message_id": 27444840864,
+        "date": "0",
+        "text": "",
+        "file_id": "",
+        "local_video": true,
+        "duration": 0.0,
+        "thread_id": 0,
+        "attempts": 0,
+        "last_error": ""
+      }
+    ],
     "seen": [
       726
     ]
