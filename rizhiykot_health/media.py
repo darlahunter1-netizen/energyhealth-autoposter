@@ -24,6 +24,7 @@ Two details that matter in practice:
 from __future__ import annotations
 
 import base64
+import time
 import hashlib
 import json
 import os
@@ -162,8 +163,21 @@ def upload(repo: Repo, path: str, data: bytes, message: str = "") -> str:
     current = existing_sha(repo, path)
     if current:
         body["sha"] = current
-    _request(repo, "PUT", f"/contents/{path}", body)
-    return sha
+    # GitHub answers a multi-megabyte contents PUT with 502 now and then - a
+    # Reel that had already been rendered once was lost to one. Five tries
+    # with a growing pause; the sha check above keeps a retry from duplicating
+    # a file that did land.
+    last: MediaError | None = None
+    for attempt in range(5):
+        try:
+            _request(repo, "PUT", f"/contents/{path}", body)
+            return sha
+        except MediaError as exc:
+            last = exc
+            if "HTTP 5" not in str(exc) and "HTTP 429" not in str(exc):
+                raise
+            time.sleep(3 * (attempt + 1))
+    raise last if last else MediaError(f"cannot upload {path}")
 
 
 def url(repo: Repo, path: str) -> str:
