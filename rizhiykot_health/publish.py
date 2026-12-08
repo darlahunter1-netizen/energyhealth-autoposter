@@ -202,6 +202,52 @@ def next_free_day(due_at: str, slot_time: str, offset: float) -> str | None:
     return None
 
 
+def roles_taken(config: Config, days: list[str]) -> dict[str, set[str]]:
+    """Which roles Buffer already holds, per day, for our channel only.
+
+    The planner used to know nothing about what was already scheduled: every
+    tick rebuilt tomorrow from scratch, spent ten minutes rendering a Reel and
+    two Stories, and had all three refused as duplicates. A twelve-minute
+    clock against a twenty-minute build meant the account never got further
+    than the one day it had already filled.
+
+    Roles are recovered from the post's own due time: the slot an hour value
+    belongs to is a property of the config, not of the post. A post whose hour
+    matches no slot still counts as "something is published that day" for the
+    carousel, which is the slot a fallback lands in.
+    """
+    from datetime import datetime, timedelta
+
+    from . import buffer as buffer_cli
+
+    wanted = set(days)
+    found: dict[str, set[str]] = {day: set() for day in days}
+    if not wanted:
+        return found
+    try:
+        posts = buffer_cli.list_posts_api(config.buffer_key, config.organization_id)
+    except buffer_cli.BufferError as exc:
+        print(f"  buffer: cannot read what is scheduled ({exc})")
+        return found
+    slots = {config.reel_slot: "reel", config.carousel_slot: "carousel"}
+    for slot_time in config.story_slots:
+        slots[slot_time] = "story"
+    for post in posts:
+        if getattr(post, "channel_id", "") != config.channel_id:
+            continue
+        due = getattr(post, "due_at", "") or ""
+        try:
+            due_dt = datetime.fromisoformat(due.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        local = due_dt + timedelta(hours=config.timezone_offset)
+        day = local.strftime("%Y-%m-%d")
+        if day not in wanted:
+            continue
+        found[day].add(slots.get(local.strftime("%H:%M"), "carousel"))
+    return found
+
+
 def send(config: Config, payload: dict, dry_run: bool = True,
          payload_path: Path | None = None) -> str:
     """Hand one payload to the Buffer CLI, or explain why it will not go.

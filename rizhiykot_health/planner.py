@@ -158,17 +158,23 @@ def split_text_post(text: str, max_slides: int = 8) -> dict:
 
 
 def plan(posts: list[Post], state: dict, config: Config, days: int,
-         start: str) -> list[Slot]:
+         start: str, taken: dict[str, set[str]] | None = None) -> list[Slot]:
     """Fill `days` days of slots from the posts that have not been used yet.
 
     Order is deliberate: videos first, because a testimonial is the strongest
     thing an account like this can post and the Reel slot is the one that
     matters; texts fill the carousels; whatever is left over becomes Stories.
+
+    `taken` maps a day to the roles Buffer already holds for it. Without it the
+    planner rebuilt the whole of tomorrow on every tick - ten minutes of
+    rendering for three posts that were refused as duplicates at the end. The
+    day was ready; the planner did not know, so nothing else ever got a turn.
     """
     from datetime import date, timedelta
 
     used = set(state.get("used") or []) | set(state.get("planned") or [])
     fresh = [post for post in posts if post.message_id not in used]
+    taken = taken or {}
     # A testimonial video the Bot API cannot serve (anything over 20 MB) is
     # still a post with words in it. Trying to render it as a Reel failed every
     # slot of the day and the account went silent, when the honest fallback is
@@ -190,18 +196,24 @@ def plan(posts: list[Post], state: dict, config: Config, days: int,
 
     for offset in range(days):
         day = (start_date + timedelta(days=offset)).isoformat()
-        video = next(video_iter, None)
-        if video is not None:
-            slots.append(Slot(day, config.reel_slot, "reel", video.message_id,
-                              title=video.text.split("\n")[0][:80]))
-            for time in config.story_slots:
-                slots.append(Slot(day, time, "story", video.message_id,
-                                  extra={"from": "reel"}))
-        text = next(text_iter, None)
+        have = taken.get(day) or set()
+        # A role already in Buffer is skipped, and skipping it does not consume
+        # the material: the next day's slot can still use that clip.
+        video = None
+        if "reel" not in have:
+            video = next(video_iter, None)
+            if video is not None:
+                slots.append(Slot(day, config.reel_slot, "reel", video.message_id,
+                                  title=video.text.split("\n")[0][:80]))
+                if "story" not in have:
+                    for time in config.story_slots:
+                        slots.append(Slot(day, time, "story", video.message_id,
+                                          extra={"from": "reel"}))
+        text = None if "carousel" in have else next(text_iter, None)
         if text is not None:
             slots.append(Slot(day, config.carousel_slot, "carousel", text.message_id,
                               title=text.text.split("\n")[0][:80]))
-        if video is None and text is None:
+        if video is None and text is None and not have:
             break
     return slots
 

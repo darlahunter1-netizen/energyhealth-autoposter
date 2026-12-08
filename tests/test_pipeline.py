@@ -1699,3 +1699,26 @@ def test_the_browser_renderer_finds_its_own_ffmpeg(monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None)
     found = reel_html._ffmpeg()
     assert found != "ffmpeg", "a missing ffmpeg must be resolved, not guessed"
+
+
+def test_a_day_buffer_already_holds_is_not_rebuilt(caplog=None):
+    """Re-rendering tomorrow on every tick starved the account.
+
+    The planner knew nothing of Buffer's queue, so each tick rebuilt the whole
+    day, was refused as duplicate, and had no time left for the next day.
+    """
+    from rizhiykot_health import planner
+    from rizhiykot_health.config import Config
+    from rizhiykot_health.telegram import Post
+
+    config = Config(channel_id="c")
+    state = {"used": [], "planned": []}
+    posts = [Post(message_id=1, date="2026-12-09", text="отзыв", video="v",
+                  local_video=True)]
+
+    slots = planner.plan(posts, state, config, days=2, start="2026-12-09",
+                         taken={"2026-12-09": {"reel", "story", "carousel"}})
+    days = {slot.date for slot in slots}
+    assert "2026-12-09" not in days, "a day Buffer holds must not be rebuilt"
+    assert "2026-12-10" in days, "the next day still gets its slot"
+    assert any(slot.role == "reel" for slot in slots), "the clip is not wasted"

@@ -166,7 +166,18 @@ def cmd_plan(config: Config, args) -> int:
               "install - publish a post in the channel and the next run takes it.")
         return 0
     try:
-        slots = planner.plan(posts, state, config, days=args.days, start=args.start)
+        from . import publish as publish_module
+
+        start_day = args.start
+        wanted = [(__import__("datetime").date.fromisoformat(start_day)
+                   + __import__("datetime").timedelta(days=n)).isoformat()
+                  for n in range(max(1, args.days))]
+        taken = publish_module.roles_taken(config, wanted)
+        if any(taken.values()):
+            print("already in Buffer: " + ", ".join(
+                f"{day} {sorted(roles)}" for day, roles in taken.items() if roles))
+        slots = planner.plan(posts, state, config, days=args.days,
+                             start=args.start, taken=taken)
     except planner.PlanError as exc:
         # Being out of material is a fact about the channel, not a fault in the
         # code: one testimonial feeds one day. The run says so and stops green.
