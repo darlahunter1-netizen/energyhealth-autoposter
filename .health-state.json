@@ -1,6 +1,5 @@
 {
   "used": [
-    726,
     8570748961,
     8808381504,
     13208795419,
@@ -18,12 +17,23 @@
     67351038638,
     71674070758
   ],
-  "planned": [
-    726
-  ],
+  "planned": [],
   "tg": {
     "offset": 120975432,
-    "pending": [],
+    "pending": [
+      {
+        "message_id": 726,
+        "date": "1796730453",
+        "text": "Спортсменам нужен массаж и нерасслабляющий, а выстраивающий😁 Тренер по танцем и силовым программ, понимает, что не мржет убрать напряжение сама и обратилась ко мне! Курс из двух сеансов и ты снова готов творить, действовать и без боли встретить Новый год!",
+        "file_id": "BAACAgIAAyEFAASNrNTcAAIC1msX7lRppC2BAAFqYQXFKMlw8mOxogACj7IAAg6OwUj_M0dMEItfND0E",
+        "duration": 110.0,
+        "thread_id": 317,
+        "attempts": 2,
+        "last_error": "getFile: HTTP 400 ... file is too big",
+        "local_video": false,
+        "too_big": true
+      }
+    ],
     "seen": [
       726
     ]

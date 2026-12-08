@@ -270,12 +270,18 @@ def cmd_build(config: Config, args) -> int:
     # A post only counts as used once its media exists. Doing it here - not at
     # plan time - is what makes a failed render retry tomorrow instead of
     # silently skipping the testimonial.
-    done = [item.source_id for item in built if not item.errors and item.media]
+    # A source is used only when *every* slot built from it has media. Three
+    # slots of one testimonial are one video: if the Reel rendered and a Story
+    # failed, the source is still spent - but if nothing rendered, marking it
+    # used would throw the material away while nothing was published. That is
+    # exactly what happened to a post the bot could not download.
+    rendered = {item.source_id for item in built if not item.errors and item.media}
+    failed_ids = {item.source_id for item in built if item.errors}
+    done = sorted(rendered - failed_ids)
     if done:
         intake.mark_used(state, done)
     # Whatever failed goes back to being available. Without this a clip whose
     # render failed once was claimed for ever and never retried.
-    failed_ids = {item.source_id for item in built if item.errors}
     if failed_ids and state.get("planned"):
         state["planned"] = [] if failed_ids >= set(state["planned"]) else [
             source for source in state["planned"] if source not in failed_ids]

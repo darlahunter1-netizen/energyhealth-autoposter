@@ -1616,3 +1616,18 @@ def test_a_network_blip_does_not_cost_a_day():
     assert "return 1" not in source.split("report.errors")[-1], \
         "watch must not fail the run on a reported error"
     assert "return 0" in source.split("report.errors")[-1]
+
+
+def test_a_source_nothing_rendered_from_is_not_marked_used():
+    """Material must not be spent on a day that published nothing.
+
+    A post whose video the Bot API refused was marked used by a run that
+    produced no media at all, so the post disappeared and the account went
+    quiet with the material sitting in the state file.
+    """
+    import inspect
+    from rizhiykot_health import cli
+
+    source = inspect.getsource(cli.cmd_build)
+    assert "rendered - failed_ids" in source, \
+        "a source with any failed slot must stay available"
