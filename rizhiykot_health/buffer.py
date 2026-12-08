@@ -21,6 +21,8 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -295,3 +297,39 @@ def resolve_channel(buffer_key: str, org_id: str, wanted: str) -> Channel:
         raise BufferError(f"{wanted!r} matches {len(pool)} channels ({listing}); "
                           "set HEALTH_INSTAGRAM_CHANNEL_ID explicitly.")
     return pool[0]
+
+GRAPHQL_URL = "https://api.buffer.com/graphql"
+
+_LIST_QUERY = """query($input: PostsInput!) {
+  posts(input: $input) { edges { node { id status dueAt channelId text } } }
+}"""
+
+
+def list_posts_api(buffer_key: str, org_id: str, timeout: int = 60) -> list[Post]:
+    """Every scheduled post in the organization, read over GraphQL.
+
+    The CLI's own filter is not trustworthy: `buffer posts list --json
+    '{"filter":{"channelIds":[...]}}'` came back with posts from other channels
+    in the same organization, without a `channelId` field to tell them apart.
+    The result was a slot that looked taken when nothing of ours was there, so
+    the day silently did not publish. The GraphQL endpoint returns channelId
+    for every post, so the caller can decide for itself.
+    """
+    import urllib.request
+
+    if not buffer_key:
+        raise BufferError("no BUFFER_API_KEY to list posts with")
+    body = json.dumps({"query": _LIST_QUERY,
+                       "variables": {"input": {"organizationId": org_id}}}).encode()
+    request = urllib.request.Request(
+        GRAPHQL_URL, data=body,
+        headers={"Content-Type": "application/json",
+                 "Authorization": "Bearer " + buffer_key})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            answer = json.loads(response.read().decode("utf-8", "replace"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise BufferError(f"cannot list posts: {exc}") from exc
+    if answer.get("errors"):
+        raise BufferError(f"buffer refused the listing: {answer['errors'][0].get('message')}")
+    return parse_posts((answer.get("data") or {}).get("posts") or {})

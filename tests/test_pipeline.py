@@ -1631,3 +1631,24 @@ def test_a_source_nothing_rendered_from_is_not_marked_used():
     source = inspect.getsource(cli.cmd_build)
     assert "rendered - failed_ids" in source, \
         "a source with any failed slot must stay available"
+
+
+def test_a_post_from_another_channel_never_blocks_our_slot():
+    """Three channels share one Buffer organization, and only one is ours.
+
+    The CLI listing came back with posts from the other channels and no
+    channelId, so a pelmeni recipe scheduled at noon looked like our noon slot
+    and the day silently refused to publish.
+    """
+    from rizhiykot_health import buffer as buffer_cli
+
+    ours = "6b141b0000000000000000a"
+    theirs = "6b0abf0000000000000000b"
+    posts = [
+        buffer_cli.Post(id="1", status="scheduled", due_at="2026-12-09T12:00:00.000Z",
+                        channel_id=theirs, text="Пельмени"),
+        buffer_cli.Post(id="2", status="scheduled", due_at="2026-12-09T15:00:00.000Z",
+                        channel_id=ours, text="отзыв"),
+    ]
+    assert not buffer_cli.slot_is_taken(posts, "2026-12-09T12:00:00.000Z", ours)
+    assert buffer_cli.slot_is_taken(posts, "2026-12-09T15:00:00.000Z", ours)

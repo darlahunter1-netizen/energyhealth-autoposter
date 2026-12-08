@@ -234,7 +234,15 @@ def send(config: Config, payload: dict, dry_run: bool = True,
         print(f"  slot {payload['dueAt']} is in the past - moving it to {moved}")
         payload["dueAt"] = moved
 
-    scheduled = buffer_cli.list_posts(config.buffer_key, org_id, channel_id)
+    # The API listing is used rather than the CLI one because it reports
+    # channelId for every post; without that field a post from another channel
+    # looked like ours and blocked the slot. If the API call fails the CLI is
+    # still tried, so a listing problem never stops a publish outright.
+    try:
+        scheduled = buffer_cli.list_posts_api(config.buffer_key, org_id)
+    except buffer_cli.BufferError as exc:
+        print(f"  buffer: API listing failed ({exc}); asking the CLI")
+        scheduled = buffer_cli.list_posts(config.buffer_key, org_id, channel_id)
     if buffer_cli.slot_is_taken(scheduled, payload["dueAt"], channel_id):
         return f"skipped: {role} at {payload['dueAt']} is already in the queue"
 
