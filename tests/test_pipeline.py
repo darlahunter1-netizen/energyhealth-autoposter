@@ -1652,3 +1652,20 @@ def test_a_post_from_another_channel_never_blocks_our_slot():
     ]
     assert not buffer_cli.slot_is_taken(posts, "2026-12-09T12:00:00.000Z", ours)
     assert buffer_cli.slot_is_taken(posts, "2026-12-09T15:00:00.000Z", ours)
+
+
+def test_the_drive_reserve_is_asked_before_giving_up():
+    """A quiet channel is not the same as a quiet account.
+
+    `plan` exited with "the channel has been quiet" before consulting the
+    owner's Drive folder, so thirteen testimonials sat unused while the account
+    published nothing.
+    """
+    import inspect
+    from rizhiykot_health import cli
+
+    source = inspect.getsource(cli.cmd_plan)
+    reserve_at = source.find("drive_module.sync")
+    give_up_at = source.find("nothing new since the last run")
+    assert reserve_at != -1, "plan must consult the reserve"
+    assert reserve_at < give_up_at, "the reserve must be asked before giving up"
