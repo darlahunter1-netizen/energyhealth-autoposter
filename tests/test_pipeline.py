@@ -1751,3 +1751,24 @@ def test_a_story_caption_is_not_a_mid_sentence_fragment():
     caption = _story_caption("It changed how I sleep", "@abouthealth.en")
     assert caption.startswith("\u201cIt changed how I sleep"), caption
     assert "@abouthealth.en" in caption
+
+
+def test_a_day_with_a_reel_but_no_story_gets_its_story():
+    """The Reel and the Story come from one clip; one can land without the other.
+
+    A day that holds its Reel but lost its Story was skipped whole, so the
+    Story never came back.
+    """
+    from rizhiykot_health import planner
+    from rizhiykot_health.config import Config
+    from rizhiykot_health.telegram import Post
+
+    config = Config(channel_id="c")
+    state = {"used": [], "planned": []}
+    posts = [Post(message_id=1, date="2026-12-09", text="отзыв", video="v",
+                  local_video=True)]
+    slots = planner.plan(posts, state, config, days=1, start="2026-12-09",
+                         taken={"2026-12-09": {"reel", "carousel"}})
+    roles = [slot.role for slot in slots]
+    assert "story" in roles, "the missing Story must be built"
+    assert "reel" not in roles, "the Reel is already in Buffer"

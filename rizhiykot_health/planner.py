@@ -205,10 +205,13 @@ def plan(posts: list[Post], state: dict, config: Config, days: int,
             if video is not None:
                 slots.append(Slot(day, config.reel_slot, "reel", video.message_id,
                                   title=video.text.split("\n")[0][:80]))
-                if "story" not in have:
-                    for time in config.story_slots:
-                        slots.append(Slot(day, time, "story", video.message_id,
-                                          extra={"from": "reel"}))
+        if video is not None and "story" not in have:
+            # A day can have its Reel and still be missing its Story - the
+            # upload failed, the slot was cleared by hand. The Story comes from
+            # the same clip, so it is added whenever the Story is absent.
+            for time in config.story_slots:
+                slots.append(Slot(day, time, "story", video.message_id,
+                                  extra={"from": "reel"}))
         text = None if "carousel" in have else next(text_iter, None)
         if text is not None:
             slots.append(Slot(day, config.carousel_slot, "carousel", text.message_id,
