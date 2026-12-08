@@ -391,8 +391,13 @@ def cmd_publish(config: Config, args) -> int:
             continue
         if note.startswith("created"):
             created += 1
+            entry["created"] = True           # persisted with the queue file
+        else:
+            entry["created"] = False
         print(f"  {entry['date']} {entry['time']} {role:9} {note}")
 
+    queue_path.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n",
+                          encoding="utf-8")
     print(f"\n{uploaded} file(s) uploaded, {created} post(s) created, {failed} failure(s)")
     if not live:
         print("nothing was sent: pass --confirm PUBLISH to publish for real")
@@ -407,6 +412,26 @@ def cmd_publish(config: Config, args) -> int:
     if failed:
         print("the day stays in the queue; the next run will try the same slots "
               "again instead of losing them")
+        # `build` claims a source the moment its files exist, which is right
+        # for a failed render - it must not be retried forever. It is wrong for
+        # a post Buffer refused: the clip was never published, and holding it
+        # "used" burns a testimonial the account still needs. A full plan
+        # (ten scheduled posts) refused a whole day this way.
+        from . import intake as intake_module
+
+        state, state_path = _state(config)
+        alive = {entry["source_id"] for entry in queue
+                 if not entry.get("error") and entry.get("created", True)}
+        refused = {entry["source_id"] for entry in queue
+                   if entry.get("error") or not entry.get("created", True)}
+        for source in sorted(refused - alive):
+            if source in (state.get("used") or []):
+                state["used"] = [item for item in state["used"] if item != source]
+                print(f"  source {source} goes back to the pool: buffer did not take it")
+        if state.get("planned"):
+            state["planned"] = [item for item in state["planned"]
+                                if item not in refused]
+        planner.save_state(state_path, state)
     else:
         queue_path.unlink(missing_ok=True)
         print("queue cleared: every slot is in Buffer's hands")

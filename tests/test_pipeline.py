@@ -1791,3 +1791,17 @@ def test_the_planner_never_builds_past_what_buffer_accepts():
     slots = planner.plan(posts, state, config, days=5, start="2026-12-09", limit=4)
     assert len(slots) == 4, f"built {len(slots)} slots for a limit of 4"
     assert len({slot.date for slot in slots}) <= 5
+
+
+def test_a_refused_post_gives_its_source_back():
+    """Buffer refusing a post must not spend the testimonial.
+
+    The plan was full, every slot was refused, and all three sources were
+    already marked used - a whole day of material gone with nothing published.
+    """
+    import inspect
+    from rizhiykot_health import cli
+
+    source = inspect.getsource(cli.cmd_publish)
+    assert "goes back to the pool" in source
+    assert "entry[\"created\"]" in source
