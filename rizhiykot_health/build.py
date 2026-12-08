@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import brand as brand_file
-from . import carousel, planner, publish, reel, speech, telegram, translate
+from . import carousel, planner, publish, reel, reel_html, speech, telegram, translate
 from .config import Config
 
 
@@ -98,7 +98,22 @@ def build_reel(config: Config, post_id: int, out_dir: Path,
         head, tail = min(head, 1.2), min(tail, 1.2)
 
     out = out_dir / "reel.mp4"
-    reel.render(source, out, cuts=cues, trim=(head, tail))
+    # The browser renderer is the good-looking one: karaoke type, a slow push
+    # in, a progress bar and a closing card, all laid out in CSS instead of a
+    # filter graph. It needs Chromium, which a runner may not have, so the
+    # ffmpeg renderer stays as the fallback - a plain reel today beats a
+    # beautiful one that never ships.
+    rendered = False
+    if reel_html.available():
+        try:
+            reel_html.render(source, out, sentences, handle=config.handle,
+                             hook=brand_file.hook(brand_file.load(), "reel"),
+                             kicker=_reel_kicker(sentences))
+            rendered = True
+        except Exception as exc:               # noqa: BLE001 - fall back, never fail
+            print(f"  reel: browser render failed ({exc}); using ffmpeg")
+    if not rendered:
+        reel.render(source, out, cuts=cues, trim=(head, tail))
 
     english = _fix_names(" ".join(s.en for s in sentences).strip())
     brand = brand_file.load()
@@ -116,6 +131,15 @@ def build_reel(config: Config, post_id: int, out_dir: Path,
                  media=[out], caption=caption, source_id=post_id,
                  title=english[:80])
 
+
+def _reel_kicker(sentences) -> str:
+    """The word above the hook: what kind of post this is.
+
+    Kept to one word so it never competes with the hook, and always the same
+    word for the same kind of material, because it is the account's furniture
+    rather than part of the sentence.
+    """
+    return "TESTIMONIAL"
 
 def build_carousel(config: Config, post_id: int, out_dir: Path,
                    cache: dict[str, str]) -> Built:

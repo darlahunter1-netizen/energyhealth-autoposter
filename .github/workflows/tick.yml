@@ -221,6 +221,12 @@ jobs:
           set -euo pipefail
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet --no-cache-dir --only-binary=:all: pillow imageio-ffmpeg numpy
+          # A headless browser renders the Reel as a web page: karaoke type, a
+          # closing card, a progress bar. The ffmpeg renderer stays as the
+          # fallback, so a failed install costs looks, not the post.
+          python -m pip install --quiet playwright && python -m playwright install chromium ||
+            echo "::warning::no browser for the reel; the ffmpeg renderer will be used"
+          python -m playwright install-deps chromium || true
           # torch from the CPU index in its own call - the default wheel is
           # several gigabytes of CUDA that never runs here. It is only needed
           # as the offline fallback translator, so a failure is not fatal: the
@@ -254,10 +260,15 @@ jobs:
         run: |
           set -uo pipefail
           today=$(python -c 'import os,datetime;print((datetime.datetime.now(datetime.UTC)+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))).strftime("%Y-%m-%d"))')
-          # A folder set but not passed here is the same as a folder not set:
-          # the day would be planned without its optional evening post.
-          echo "account date: $today"
-          python -m rizhiykot_health.cli plan --days 1 --start "$today" || true
+          # Plan tomorrow, not today. A day planned today is published the
+          # moment it is built, and anything the tick missed - a dropped
+          # network call, a failed render - was simply lost: the owner opened
+          # Buffer the evening before and saw an empty day. Planning one day
+          # ahead means today's slots are already waiting, and a failure has a
+          # full day of ticks to be retried.
+          tomorrow=$(python -c 'import os,datetime;print((datetime.datetime.now(datetime.UTC)+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))+datetime.timedelta(days=1)).strftime("%Y-%m-%d"))')
+          echo "account date: $today, planning: $tomorrow"
+          python -m rizhiykot_health.cli plan --days 1 --start "$tomorrow" || true
           python -m rizhiykot_health.cli build || true
           python -m rizhiykot_health.cli preflight || {
             echo "::error::preflight failed - refusing to publish"; exit 1; }

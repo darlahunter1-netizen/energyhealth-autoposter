@@ -126,6 +126,17 @@ def cmd_plan(config: Config, args) -> int:
     """
     state, state_path = _state(config)
     intake.queue_from_inbox(config, state)
+    # A day without a video has no Reel, and the Reel is the post that matters.
+    # Two things cause it: the channel has been quiet, or the video it posted
+    # is too large for the Bot API (over 20 MB, which is most testimonials).
+    # The owner's Drive folder of earlier testimonials is the reserve, so it is
+    # pulled here rather than waiting for a second run that may never come.
+    if getattr(config, "drive_folder", "") and not _has_usable_video(config, state):
+        try:
+            from . import drive as drive_module
+            drive_module.sync(config, state, limit=1)
+        except Exception as exc:           # noqa: BLE001 - never block a day
+            print(f"drive: could not take a clip ({exc})")
     posts = intake.posts_from_state(state)
     if not posts:
         # Nothing to plan means nothing to publish: a queue or slot list left
@@ -376,6 +387,18 @@ def cmd_drive(config: Config, args) -> int:
     print(drive_module.summary(report))
     return 1 if report["errors"] else 0
 
+
+def _has_usable_video(config: Config, state: dict) -> bool:
+    """Is there a video in the queue that can actually be rendered?
+
+    A post whose file the Bot API refused for size is not usable: it has no
+    bytes on disk, so a Reel built from it fails. Asking this before planning
+    is what decides whether the Drive reserve is needed.
+    """
+    from . import intake
+
+    return any(post.kind == "video" and not post.blocked
+               for post in intake.posts_from_state(state))
 
 def cmd_due(config: Config, args) -> int:
     """Is there anything for this run to do? Exit 0 = yes, 1 = no.

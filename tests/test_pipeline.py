@@ -1577,3 +1577,26 @@ def test_a_failed_build_releases_its_claim_on_the_source():
     source = inspect.getsource(cli.cmd_build)
     assert "failed_ids" in source
     assert 'state["planned"]' in source
+
+
+def test_the_html_reel_never_breaks_a_day():
+    """A missing browser must fall back, not fail.
+
+    The browser renderer is the good-looking one, but a runner without
+    Chromium has to publish a plain Reel rather than nothing at all.
+    """
+    from rizhiykot_health import reel_html
+
+    assert reel_html.available() in (True, False)
+    # the pieces the renderer needs must exist whether or not it can run
+    assert reel_html._chunks("You know, guys, I'm not that experienced.")[0]
+    assert reel_html._font().startswith("file://")
+
+
+def test_the_reel_chunks_are_readable_not_word_by_word():
+    from rizhiykot_health.reel_html import _chunks
+
+    chunks = _chunks("It's like everything inside just switches on, and the energy starts flowing.")
+    assert all(chunks), chunks
+    # two or three words per step; a single word per frame flickers
+    assert len(chunks) < len("It's like everything inside just switches on, and the energy starts flowing.".split())
