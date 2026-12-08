@@ -114,6 +114,10 @@ def build_reel(config: Config, post_id: int, out_dir: Path,
             print(f"  reel: browser render failed ({exc}); using ffmpeg")
     if not rendered:
         reel.render(source, out, cuts=cues, trim=(head, tail))
+    # Whichever renderer ran, the file still has to fit through GitHub's
+    # contents API: a 70 MB Reel is built, scheduled, and then refused at the
+    # upload, which costs the day. Compressing here covers both paths.
+    reel_html._fit_upload_limit(out)
 
     english = _fix_names(" ".join(s.en for s in sentences).strip())
     brand = brand_file.load()

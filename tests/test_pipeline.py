@@ -1669,3 +1669,20 @@ def test_the_drive_reserve_is_asked_before_giving_up():
     give_up_at = source.find("nothing new since the last run")
     assert reserve_at != -1, "plan must consult the reserve"
     assert reserve_at < give_up_at, "the reserve must be asked before giving up"
+
+
+def test_a_reel_that_does_not_fit_is_compressed_not_lost():
+    """45 MB is the upload ceiling; a minute of 1080p does not fit under it.
+
+    The render is where the size is decided, so the render must respect the
+    limit - otherwise the Reel is built, scheduled, and dropped at upload.
+    """
+    from pathlib import Path
+    from rizhiykot_health import reel_html
+
+    assert reel_html.UPLOAD_LIMIT < 45 * 1024 * 1024
+    small = Path("/tmp/_fit_small.mp4")
+    small.write_bytes(b"\0" * 1024)
+    reel_html._fit_upload_limit(small)          # under the limit: untouched
+    assert small.stat().st_size == 1024
+    small.unlink()

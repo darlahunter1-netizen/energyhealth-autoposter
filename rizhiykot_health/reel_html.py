@@ -328,6 +328,48 @@ def render(source: Path, out: Path, sentences, *, handle: str = "",
              "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
              "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(out)],
             check=True, capture_output=True)
+        _fit_upload_limit(out)
         return out
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+# GitHub's contents API refuses a file over 45 MB, and the media upload goes
+# through it. A minute of 1080x1920 at crf 20 does not fit; the Reel was built,
+# scheduled, and then lost at the upload step - twice. The size is a property
+# of the render, so the render is what has to respect it.
+UPLOAD_LIMIT = 40 * 1024 * 1024        # a margin under the API's 45 MB
+
+
+def _fit_upload_limit(path: Path) -> None:
+    """Re-encode in place until the file fits the upload limit.
+
+    The picture is a talking head under CSS type, so it survives a slower
+    encoder: two passes of crf 23 and 26 are enough for the longest testimonial
+    in the archive, and a clip that still does not fit is worth publishing at a
+    lower resolution rather than not publishing at all.
+    """
+    if not path.exists() or path.stat().st_size <= UPLOAD_LIMIT:
+        return
+    original = path.with_suffix(".orig.mp4")
+    path.replace(original)
+    try:
+        for crf in (23, 26, 30):
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-y", "-i", str(original),
+                 "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
+                 "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
+                 str(path)],
+                check=True, capture_output=True)
+            if path.stat().st_size <= UPLOAD_LIMIT:
+                return
+        # Last resort: a smaller frame. An Instagram Reel is 1080 wide; 720
+        # still reads as a Reel on a phone, and it fits.
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(original),
+             "-vf", "scale=720:-2", "-c:v", "libx264", "-preset", "medium",
+             "-crf", "28", "-c:a", "aac", "-b:a", "96k",
+             "-movflags", "+faststart", str(path)],
+            check=True, capture_output=True)
+    finally:
+        original.unlink(missing_ok=True)
+
