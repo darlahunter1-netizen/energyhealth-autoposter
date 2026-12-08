@@ -1738,3 +1738,16 @@ def test_a_clip_planned_by_one_tick_is_fetched_again_by_the_next():
     source = inspect.getsource(build._source_video)
     assert "file_id_for" in source, "a missing clip must be fetched again"
     assert "download" in source
+
+
+def test_a_story_caption_is_not_a_mid_sentence_fragment():
+    """The Story's caption used to be the raw transcript fragment.
+
+    In Buffer it read "Yeah, my colleagues gave me a New Year's certificate..." -
+    a sentence that starts nowhere, under a sticker on a stranger's phone.
+    """
+    from rizhiykot_health.build import _story_caption
+
+    caption = _story_caption("It changed how I sleep", "@abouthealth.en")
+    assert caption.startswith("\u201cIt changed how I sleep"), caption
+    assert "@abouthealth.en" in caption

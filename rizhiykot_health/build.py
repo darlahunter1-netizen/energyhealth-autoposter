@@ -413,9 +413,14 @@ def build_story(config: Config, post_id: int, out_dir: Path,
     still = out_dir / "story.jpg"
     reel.cover(source, still, at=max(0.2, min(at, max(0.3, duration - 0.3))),
                title=headline, kicker=kicker)
+    # The headline is what the picture says; a Story still needs a caption,
+    # and a caption that continues mid-thought ("Yeah, my colleagues gave me a
+    # New Year's certificate...") reads like a broken upload under the sticker.
+    # One testimonial in the owner's voice, with the handle, is what he asks
+    # for everywhere else.
     return Built(date=out_dir.parent.name, role="story", time=config.story_slots[0],
-                 media=[still], caption=headline, source_id=post_id,
-                 title=headline[:80])
+                 media=[still], caption=_story_caption(headline, config.handle),
+                 source_id=post_id, title=headline[:80])
 
 
 _NAMES_AFTER_TRANSLATION = (
@@ -435,6 +440,19 @@ def _fix_names(text: str) -> str:
     for pattern, name in _NAMES_AFTER_TRANSLATION:
         text = re.sub(pattern, name, text, flags=re.IGNORECASE)
     return text
+
+
+def _story_caption(headline: str, handle: str = "") -> str:
+    """The words under a Story: one clean line, then the handle.
+
+    Not the raw transcript and not a fragment of it. The Story's picture
+    already carries the sentence it was built from, so the caption says what
+    the account is, in the same voice the Reels use.
+    """
+    line = (headline or "").strip().rstrip(".")
+    body = f"\u201c{line}.\u201d" if line else "A real story about getting energy back."
+    tail = f"\n\nFollow {handle} for daily energy, sleep and movement." if handle else ""
+    return body + tail
 
 
 def _story_headline(line: str, limit: int = 100) -> str:
