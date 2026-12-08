@@ -62,8 +62,24 @@ def save_cache(path: Path, cache: dict[str, str]) -> None:
 
 
 def _source_video(config: Config, post_id: int) -> Path:
-    """Where the raw clip for a source message lives after import."""
+    """Where the raw clip for a source message lives after import.
+
+    A clip from the owner's Drive is planned by one tick and rendered by
+    another, and the inbox is not committed - the clip is a hundred megabytes
+    of video, not a line of state. So a plan whose file is missing fetches it
+    again, by id, once. Without this the day failed with "no video for message
+    ... at ..." and the Reel slot stayed empty while the story went out.
+    """
     path = config.paths()["inbox"] / str(post_id) / "raw.mp4"
+    if not path.exists() and getattr(config, "drive_folder", ""):
+        from . import drive as drive_module
+
+        try:
+            file_id = drive_module.file_id_for(post_id, config.drive_folder)
+            if file_id:
+                drive_module.download(file_id, path)
+        except Exception as exc:              # noqa: BLE001 - the check below decides
+            print(f"  reel: cannot fetch the clip again ({exc})")
     if not path.exists():
         raise BuildError(f"no video for message {post_id} at {path}")
     return path

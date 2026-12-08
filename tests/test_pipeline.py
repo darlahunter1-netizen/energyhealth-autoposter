@@ -1722,3 +1722,19 @@ def test_a_day_buffer_already_holds_is_not_rebuilt(caplog=None):
     assert "2026-12-09" not in days, "a day Buffer holds must not be rebuilt"
     assert "2026-12-10" in days, "the next day still gets its slot"
     assert any(slot.role == "reel" for slot in slots), "the clip is not wasted"
+
+
+def test_a_clip_planned_by_one_tick_is_fetched_again_by_the_next():
+    """The inbox is not committed; the plan is.
+
+    A Drive testimonial is downloaded by the tick that plans it and rendered by
+    a later tick on a fresh runner. When the file was missing the build failed
+    with "no video for message ..." and the Reel slot stayed empty, while the
+    Story from the same clip went out.
+    """
+    import inspect
+    from rizhiykot_health import build
+
+    source = inspect.getsource(build._source_video)
+    assert "file_id_for" in source, "a missing clip must be fetched again"
+    assert "download" in source

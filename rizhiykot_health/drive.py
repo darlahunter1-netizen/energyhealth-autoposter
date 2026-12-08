@@ -109,6 +109,22 @@ def id_for(file_id: str) -> int:
     return 6_000_000_000 + int(digest[:9], 16)
 
 
+def file_id_for(message_id: int, folder: str) -> str:
+    """The Drive file whose stable queue number is `message_id`.
+
+    `id_for` maps an id to a number; building with a plan needs the reverse,
+    because the plan remembers the number and the bytes are in Drive. Listing
+    the folder is enough: the hash is cheap and the folder holds thirteen files.
+    """
+    folder = folder_id(folder)
+    if not folder:
+        return ""
+    for item in list_files(folder):
+        if id_for(item.file_id) == message_id:
+            return item.file_id
+    return ""
+
+
 # What a testimonial sounds like, in the words these clips actually use. The
 # folder holds 13 files and they are not all testimonials: drive-08 is a
 # motivational monologue about psychology with no client in it, and it was
