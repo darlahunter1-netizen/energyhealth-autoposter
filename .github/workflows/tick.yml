@@ -254,6 +254,11 @@ jobs:
 
       - name: Build and schedule today
         if: steps.gate.outputs.needed == 'yes'
+        env:
+          # Without this line the runner has no Drive folder at all, `plan`
+          # never consults the reserve, and every tick ends with "the channel
+          # has been quiet" while thirteen testimonials sit unused.
+          HEALTH_DRIVE_FOLDER: ${{ vars.HEALTH_DRIVE_FOLDER }}
         run: |
           set -uo pipefail
           today=$(python -c 'import os,datetime;print((datetime.datetime.now(datetime.UTC)+datetime.timedelta(hours=int(os.environ.get("HEALTH_TZ_OFFSET","0")))).strftime("%Y-%m-%d"))')
