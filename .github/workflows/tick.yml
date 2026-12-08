@@ -39,7 +39,12 @@ env:
 jobs:
   tick:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # A tick that has work to do installs a speech model, renders the Reel in
+    # Chromium and publishes three slots. At 25 minutes the renderer was cut
+    # off mid-build and the tick was cancelled, which reads as "nothing
+    # happened" to the owner. The gate above still stops a quiet tick in
+    # seconds, so this ceiling only applies to a tick that is really working.
+    timeout-minutes: 55
     steps:
       # The gate runs *before* checkout and Python. A tick that finds nothing
       # to do then costs one API call and about five seconds - and, more to the
@@ -215,12 +220,29 @@ jobs:
           key: health-models-whisper-small-marian-v1
           restore-keys: health-models-whisper-small-
 
+      - name: Restore the wheels
+        # Installing whisper and its wheels took 13.7 minutes of a 25 minute
+        # job - longer than the render it was installing them for, so a normal
+        # tick ran out of time before it could publish. These caches are the
+        # difference between a tick that finishes and one that is cancelled.
+        if: steps.gate.outputs.needed == 'yes'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/ms-playwright
+            ~/.cache/huggingface
+          key: wheels-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'requirements*.txt', '.github/workflows/tick.yml') }}
+          restore-keys: wheels-${{ runner.os }}-
+
       - name: Install
         if: steps.gate.outputs.needed == 'yes'
+        env:
+          PIP_CACHE_DIR: ~/.cache/pip
         run: |
           set -euo pipefail
           python -m pip install --quiet --upgrade pip
-          python -m pip install --quiet --no-cache-dir --only-binary=:all: pillow imageio-ffmpeg numpy
+          python -m pip install --quiet --only-binary=:all: pillow imageio-ffmpeg numpy
           # A headless browser renders the Reel as a web page: karaoke type, a
           # closing card, a progress bar. The ffmpeg renderer stays as the
           # fallback, so a failed install costs looks, not the post.
