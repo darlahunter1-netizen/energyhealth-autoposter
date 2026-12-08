@@ -351,6 +351,9 @@ def cmd_publish(config: Config, args) -> int:
             print(f"  skip {entry['role']} {entry['date']}: {entry['error']}")
             continue
         role = entry["role"]
+        # Optimistic default is wrong here: an entry that raises before Buffer
+        # answers was never published, and the cleanup below has to see that.
+        entry["created"] = False
         local = [Path(config.workdir) / item for item in entry["media"]]
 
         urls: dict[str, str] = {}
