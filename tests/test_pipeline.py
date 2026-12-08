@@ -1686,3 +1686,16 @@ def test_a_reel_that_does_not_fit_is_compressed_not_lost():
     reel_html._fit_upload_limit(small)          # under the limit: untouched
     assert small.stat().st_size == 1024
     small.unlink()
+
+
+def test_the_browser_renderer_finds_its_own_ffmpeg(monkeypatch):
+    """A runner has no ffmpeg on PATH; the wheel ships one.
+
+    The browser renderer shelled out to a bare "ffmpeg", failed on the runner,
+    and fell back to the flat libass render the owner had already rejected.
+    """
+    from rizhiykot_health import reel_html
+
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    found = reel_html._ffmpeg()
+    assert found != "ffmpeg", "a missing ffmpeg must be resolved, not guessed"

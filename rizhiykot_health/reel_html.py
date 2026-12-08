@@ -28,6 +28,27 @@ import tempfile
 from pathlib import Path
 
 FPS_CAPTURE = 12
+
+
+def _ffmpeg() -> str:
+    """The ffmpeg that this environment actually has.
+
+    A runner has no ffmpeg on PATH; the wheel installs one and only
+    `reel.py` asked it where. The browser renderer called a bare "ffmpeg",
+    failed, and quietly fell back to the flat subtitles the owner rejected -
+    the good render never ran where it mattered.
+    """
+    import shutil
+
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:                    # noqa: BLE001 - the caller decides
+        return "ffmpeg"
 WIDTH, HEIGHT = 1080, 1920
 
 # The reel is 9:16 and the source testimonial is not: a phone camera held
@@ -220,7 +241,7 @@ def render(source: Path, out: Path, sentences, *, handle: str = "",
         frames_dir = work / "src"
         frames_dir.mkdir()
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", str(source),
+            [ _ffmpeg(), "-v", "error", "-i", str(source),
              # The old burned-in subtitles sit in the bottom 380 px of a
              # 1080x1920 testimonial, and they would show under ours. The
              # picture is cropped to the frame above them and scaled back up,
@@ -314,7 +335,7 @@ def render(source: Path, out: Path, sentences, *, handle: str = "",
 
         silent = work / "silent.mp4"
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-framerate", str(FPS_CAPTURE),
+            [ _ffmpeg(), "-v", "error", "-framerate", str(FPS_CAPTURE),
              "-i", str(shots / "%05d.png"),
              # played back at twice the capture rate: 12 captured frames a
              # second become a 24 fps file, which is what Instagram expects
@@ -324,7 +345,7 @@ def render(source: Path, out: Path, sentences, *, handle: str = "",
 
         # The voice is the point of a testimonial; it is copied, not re-encoded.
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", str(silent), "-i", str(source),
+            [ _ffmpeg(), "-v", "error", "-i", str(silent), "-i", str(source),
              "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
              "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(out)],
             check=True, capture_output=True)
@@ -355,7 +376,7 @@ def _fit_upload_limit(path: Path) -> None:
     try:
         for crf in (23, 26, 30):
             subprocess.run(
-                ["ffmpeg", "-v", "error", "-y", "-i", str(original),
+                [ _ffmpeg(), "-v", "error", "-y", "-i", str(original),
                  "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
                  "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
                  str(path)],
@@ -365,7 +386,7 @@ def _fit_upload_limit(path: Path) -> None:
         # Last resort: a smaller frame. An Instagram Reel is 1080 wide; 720
         # still reads as a Reel on a phone, and it fits.
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", "-i", str(original),
+            [ _ffmpeg(), "-v", "error", "-y", "-i", str(original),
              "-vf", "scale=720:-2", "-c:v", "libx264", "-preset", "medium",
              "-crf", "28", "-c:a", "aac", "-b:a", "96k",
              "-movflags", "+faststart", str(path)],
