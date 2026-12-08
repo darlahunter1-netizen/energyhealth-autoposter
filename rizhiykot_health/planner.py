@@ -200,11 +200,15 @@ def plan(posts: list[Post], state: dict, config: Config, days: int,
         # A role already in Buffer is skipped, and skipping it does not consume
         # the material: the next day's slot can still use that clip.
         video = None
-        if "reel" not in have:
+        # The clip is taken whenever the day needs either of the two things it
+        # produces: a day that holds its Reel but lost its Story still needs
+        # the same video, so the condition is "missing a role", not "missing a
+        # Reel".
+        if "reel" not in have or "story" not in have:
             video = next(video_iter, None)
-            if video is not None:
-                slots.append(Slot(day, config.reel_slot, "reel", video.message_id,
-                                  title=video.text.split("\n")[0][:80]))
+        if video is not None and "reel" not in have:
+            slots.append(Slot(day, config.reel_slot, "reel", video.message_id,
+                              title=video.text.split("\n")[0][:80]))
         if video is not None and "story" not in have:
             # A day can have its Reel and still be missing its Story - the
             # upload failed, the slot was cleared by hand. The Story comes from
