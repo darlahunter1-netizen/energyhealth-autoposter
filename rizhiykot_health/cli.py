@@ -390,6 +390,7 @@ def cmd_publish(config: Config, args) -> int:
             note = publish.send(config, payload, dry_run=not live)
         except publish.PostError as exc:
             failed += 1
+            entry["refused"] = str(exc)
             print(f"  {entry['date']} {entry['time']} {role:9} FAILED: {exc}")
             continue
         if note.startswith("created"):
@@ -415,6 +416,14 @@ def cmd_publish(config: Config, args) -> int:
     if failed:
         print("the day stays in the queue; the next run will try the same slots "
               "again instead of losing them")
+        full_plan = all("limit reached" in str(entry.get("refused", "")).lower()
+                        for entry in queue if not entry.get("created"))
+        if full_plan:
+            # Nothing is wrong with the day: the plan is simply full, which is
+            # the normal state of a healthy account three days out. Exiting
+            # non-zero here painted every tick red for a fact about the plan.
+            print("buffer's plan is full; the day waits for a slot to free up")
+            return 0
         # `build` claims a source the moment its files exist, which is right
         # for a failed render - it must not be retried forever. It is wrong for
         # a post Buffer refused: the clip was never published, and holding it
