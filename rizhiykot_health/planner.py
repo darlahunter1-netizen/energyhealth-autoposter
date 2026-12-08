@@ -158,7 +158,8 @@ def split_text_post(text: str, max_slides: int = 8) -> dict:
 
 
 def plan(posts: list[Post], state: dict, config: Config, days: int,
-         start: str, taken: dict[str, set[str]] | None = None) -> list[Slot]:
+         start: str, taken: dict[str, set[str]] | None = None,
+         limit: int | None = None) -> list[Slot]:
     """Fill `days` days of slots from the posts that have not been used yet.
 
     Order is deliberate: videos first, because a testimonial is the strongest
@@ -169,6 +170,10 @@ def plan(posts: list[Post], state: dict, config: Config, days: int,
     planner rebuilt the whole of tomorrow on every tick - ten minutes of
     rendering for three posts that were refused as duplicates at the end. The
     day was ready; the planner did not know, so nothing else ever got a turn.
+
+    `limit` is how many posts Buffer will still accept. The account's plan
+    holds ten scheduled posts and no more: planning an eleventh renders a Reel,
+    uploads it, and is then refused - which burns the testimonial for nothing.
     """
     from datetime import date, timedelta
 
@@ -222,6 +227,10 @@ def plan(posts: list[Post], state: dict, config: Config, days: int,
                               title=text.text.split("\n")[0][:80]))
         if video is None and text is None and not have:
             break
+        if limit is not None and len(slots) >= limit:
+            break
+    if limit is not None and len(slots) > limit:
+        slots = slots[:limit]
     return slots
 
 

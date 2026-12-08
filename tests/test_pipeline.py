@@ -1772,3 +1772,22 @@ def test_a_day_with_a_reel_but_no_story_gets_its_story():
     roles = [slot.role for slot in slots]
     assert "story" in roles, "the missing Story must be built"
     assert "reel" not in roles, "the Reel is already in Buffer"
+
+
+def test_the_planner_never_builds_past_what_buffer_accepts():
+    """Buffer takes ten scheduled posts; the eleventh is refused.
+
+    The refusal arrived *after* the render, and the render marks a testimonial
+    used - so a full plan silently burned the clip. Count first.
+    """
+    from rizhiykot_health import planner
+    from rizhiykot_health.config import Config
+    from rizhiykot_health.telegram import Post
+
+    config = Config(channel_id="c")
+    state = {"used": [], "planned": []}
+    posts = [Post(message_id=i, date="2026-12-09", text="отзыв", video="v",
+                  local_video=True) for i in range(1, 6)]
+    slots = planner.plan(posts, state, config, days=5, start="2026-12-09", limit=4)
+    assert len(slots) == 4, f"built {len(slots)} slots for a limit of 4"
+    assert len({slot.date for slot in slots}) <= 5

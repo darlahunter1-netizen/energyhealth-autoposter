@@ -176,8 +176,18 @@ def cmd_plan(config: Config, args) -> int:
         if any(taken.values()):
             print("already in Buffer: " + ", ".join(
                 f"{day} {sorted(roles)}" for day, roles in taken.items() if roles))
+        # Buffer's plan holds ten scheduled posts per channel and refuses the
+        # eleventh. Counting first means a full plan stops the tick instead of
+        # rendering a Reel that cannot be scheduled - the render also marks the
+        # testimonial used, so a refusal used to cost the material as well.
+        free = publish_module.free_slots(config)
+        if args.days and free <= 0:
+            print(f"buffer is full: {publish_module.SCHEDULED_LIMIT} scheduled "
+                  "posts are already in the plan; nothing is built until one "
+                  "publishes. The material is kept for tomorrow.")
+            return 0
         slots = planner.plan(posts, state, config, days=args.days,
-                             start=args.start, taken=taken)
+                             start=args.start, taken=taken, limit=free)
     except planner.PlanError as exc:
         # Being out of material is a fact about the channel, not a fault in the
         # code: one testimonial feeds one day. The run says so and stops green.

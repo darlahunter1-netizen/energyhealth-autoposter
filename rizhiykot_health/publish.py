@@ -202,6 +202,29 @@ def next_free_day(due_at: str, slot_time: str, offset: float) -> str | None:
     return None
 
 
+# Buffer refuses the eleventh scheduled post per channel. It is a property of
+# the plan, not a bug to retry: the account fills three slots a day, so a full
+# plan is the normal state of a healthy channel three days out.
+SCHEDULED_LIMIT = 10
+
+
+def free_slots(config: Config) -> int:
+    """How many scheduled posts Buffer will still take for our channel."""
+    from . import buffer as buffer_cli
+
+    try:
+        posts = buffer_cli.list_posts_api(config.buffer_key, config.organization_id)
+    except buffer_cli.BufferError as exc:
+        # Cannot count: assume there is room. A refusal later is recoverable;
+        # refusing to plan because a listing failed is not.
+        print(f"  buffer: cannot count the plan ({exc})")
+        return SCHEDULED_LIMIT
+    scheduled = sum(1 for post in posts
+                    if getattr(post, "channel_id", "") == config.channel_id
+                    and getattr(post, "status", "") == "scheduled")
+    return max(0, SCHEDULED_LIMIT - scheduled)
+
+
 def roles_taken(config: Config, days: list[str]) -> dict[str, set[str]]:
     """Which roles Buffer already holds, per day, for our channel only.
 
