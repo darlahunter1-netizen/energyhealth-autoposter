@@ -129,11 +129,18 @@ def split_text_post(text: str, max_slides: int = 8) -> dict:
     if len(paragraphs) < 2:
         sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", " ".join(paragraphs))
                      if len(s.strip()) > 25]
-        if len(sentences) < 3:
+        # Two sentences make a carousel: a cover and a closing slide. Demanding
+        # three threw away a real testimonial the channel had just posted -
+        # "Спортсменам нужен массаж..." - and the whole day went unpublished
+        # over one short paragraph.
+        if len(sentences) < 2:
             raise PlanError("post is too short to become a carousel")
         title = sentences[0]
         body = [{"title": "", "lines": [s]} for s in sentences[1:-1]]
-        closing = sentences[-1]
+        # Instagram needs at least two images, and a cover plus a closing is
+        # exactly two: with two sentences there is nothing in between, so the
+        # second sentence becomes the closing slide rather than a body slide.
+        closing = sentences[-1] if len(sentences) > 1 else "Save this for later"
         return {"kicker": "", "title": title, "slides": body[:max_slides],
                 "closing": closing, "closing_lines": []}
 
@@ -162,8 +169,16 @@ def plan(posts: list[Post], state: dict, config: Config, days: int,
 
     used = set(state.get("used") or []) | set(state.get("planned") or [])
     fresh = [post for post in posts if post.message_id not in used]
-    videos = [post for post in fresh if post.kind == "video"]
-    texts = [post for post in fresh if post.kind == "text" and len(post.text) > 80]
+    # A testimonial video the Bot API cannot serve (anything over 20 MB) is
+    # still a post with words in it. Trying to render it as a Reel failed every
+    # slot of the day and the account went silent, when the honest fallback is
+    # to publish what the channel said as a carousel. `blocked` is set by the
+    # intake when the download was refused for size.
+    videos = [post for post in fresh
+              if post.kind == "video" and not getattr(post, "blocked", False)]
+    texts = [post for post in fresh
+             if len(post.text) > 80
+             and (post.kind == "text" or getattr(post, "blocked", False))]
 
     if not videos and not texts:
         raise PlanError("nothing new in the inbox: no unused videos or texts")

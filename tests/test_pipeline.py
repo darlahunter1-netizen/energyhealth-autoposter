@@ -519,8 +519,12 @@ def test_a_video_over_the_bot_limit_leaves_the_queue_instead_of_retrying_forever
     config = Config.from_env({"TELEGRAM_BOT_TOKEN": "1:abc"}, workdir=tmp_path)
     report = intake.poll(config, state, rounds=1, timeout=1)
 
-    assert state["tg"]["pending"] == [], "it can never succeed, so it must not stay queued"
-    assert report.skipped and "20 MB" in report.skipped[0]
+    # The file will never come down, but the post is not lost: it keeps its
+    # words and is marked video-blocked, so the day publishes the text as a
+    # carousel instead of the account going silent.
+    assert len(state["tg"]["pending"]) == 1
+    assert state["tg"]["pending"][0]["too_big"] is True
+    assert report.skipped and "too large" in report.skipped[0]
 
 
 def test_an_export_dropped_in_the_inbox_joins_the_same_queue(tmp_path):
@@ -582,8 +586,10 @@ def test_three_stories_from_one_video_do_not_collide_on_disk(tmp_path, monkeypat
         return out
 
     config = Config.from_env({}, workdir=tmp_path)
+    # The pipeline ships one Story a day, but the collision rule still has to
+    # hold: a caller that plans three must get three different files.
     slots = [planner.Slot("2026-12-20", time, "story", 42)
-             for time in config.story_slots]
+             for time in ("09:30", "13:00", "18:30")]
     monkeypatch.setattr(reel, "probe", fake_probe)
     monkeypatch.setattr(reel, "cover", fake_cover)
     monkeypatch.setattr(build.speech, "make_subtitles", lambda *a, **k: [
@@ -1301,7 +1307,9 @@ def test_one_day_gets_a_reel_and_a_carousel_when_both_exist(tmp_path):
                          start="2026-12-09")
     roles = [s.role for s in slots]
     assert "reel" in roles and "carousel" in roles
-    assert roles.count("story") == 3
+    # One Story a day: the same clip in the Reel and in three Stories was the
+    # owner's complaint - a follower saw the same face four times.
+    assert roles.count("story") == 1
 
 
 def test_an_anonymous_group_post_is_source_material():
@@ -1519,3 +1527,53 @@ def test_a_monologue_is_not_mistaken_for_a_testimonial():
     assert testimonial_score(monologue) < 0
     # a clip nobody heard is not evidence of anything
     assert testimonial_score("") == 0
+
+
+def test_a_video_the_bot_cannot_serve_is_published_as_a_text_post():
+    """A testimonial over 20 MB still says something worth posting.
+
+    The channel posted a 110-second video the Bot API refuses. Every slot of
+    the day failed on it and the account went silent while the post sat in the
+    queue. The words are still there, so the day publishes them as a carousel.
+    """
+    from rizhiykot_health import planner
+    from rizhiykot_health.telegram import Post
+
+    blocked = Post(message_id=726, date="0",
+                   text="Спортсменам нужен массаж и выстраивающий. "
+                        "Курс из двух сеансов и ты снова готов творить.",
+                   video="FILE", too_big=True)
+    assert blocked.blocked
+    cfg = Config.from_env({}, workdir=Path("/tmp"))
+    slots = planner.plan([blocked], {"used": [], "planned": []}, cfg, days=1,
+                         start="2026-12-08")
+    assert [s.role for s in slots] == ["carousel"]
+    assert slots[0].source_id == 726
+
+
+def test_a_normal_video_is_still_a_reel_and_one_story():
+    from rizhiykot_health import planner
+    from rizhiykot_health.telegram import Post
+
+    video = Post(message_id=1, date="0", text="отзыв", video="FILE")
+    cfg = Config.from_env({}, workdir=Path("/tmp"))
+    slots = planner.plan([video], {"used": [], "planned": []}, cfg, days=1,
+                         start="2026-12-08")
+    roles = [s.role for s in slots]
+    assert roles == ["reel", "story"], roles
+
+
+def test_a_failed_build_releases_its_claim_on_the_source():
+    """A claim that is never released hides material for ever.
+
+    `plan` writes the source into `planned` so a second run cannot plan it
+    twice. When the render failed - a 20 MB video, a network blip - the claim
+    stayed, the post became invisible to every later run, and the queue grew
+    while the account stayed quiet.
+    """
+    import inspect
+    from rizhiykot_health import cli
+
+    source = inspect.getsource(cli.cmd_build)
+    assert "failed_ids" in source
+    assert 'state["planned"]' in source

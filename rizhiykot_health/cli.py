@@ -156,6 +156,11 @@ def cmd_plan(config: Config, args) -> int:
         print(f"nothing to plan today: {exc}")
         return 0
     slots = _add_topic_if_no_carousel(config, state, slots)
+    # `planned` is a claim on a source for the day, and it is what stops a
+    # second run from planning the same clip twice. A claim that is never
+    # released is worse than no claim at all: a failed build left the post
+    # invisible to every later run, and the account went quiet with material
+    # sitting in the queue. `build` releases it when the render fails.
     state["planned"] = [slot.source_id for slot in slots]
     planner.save_state(state_path, state)
     out = config.paths()["content"] / "slots.json"
@@ -251,6 +256,13 @@ def cmd_build(config: Config, args) -> int:
     done = [item.source_id for item in built if not item.errors and item.media]
     if done:
         intake.mark_used(state, done)
+    # Whatever failed goes back to being available. Without this a clip whose
+    # render failed once was claimed for ever and never retried.
+    failed_ids = {item.source_id for item in built if item.errors}
+    if failed_ids and state.get("planned"):
+        state["planned"] = [] if failed_ids >= set(state["planned"]) else [
+            source for source in state["planned"] if source not in failed_ids]
+    if done or failed_ids:
         planner.save_state(state_path, state)
     print(f"{len(queue)} queued in content/queue.json, {len(done)} source(s) marked used")
     return 1 if failed and not args.allow_partial else 0

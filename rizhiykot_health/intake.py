@@ -148,7 +148,12 @@ def posts_from_state(state: dict) -> list[telegram.Post]:
             text=item.get("text") or "", video=item.get("file_id") or "",
             duration=float(item.get("duration") or 0),
             thread_id=int(item.get("thread_id") or 0),
-            local_video=bool(item.get("local_video"))))
+            local_video=bool(item.get("local_video")),
+            # An earlier run may already have learned that the file cannot be
+            # served; the error text is the durable record of that.
+            too_big=bool(item.get("too_big"))
+            or "too big" in (item.get("last_error") or "").lower()
+            or "20 MB" in (item.get("last_error") or "")))
     return posts
 
 
@@ -203,12 +208,15 @@ def drain(config: Config, state: dict, report: Report | None = None) -> Report:
             item["attempts"] = int(item.get("attempts") or 0) + 1
             item["last_error"] = str(exc)
             message = str(exc)
-            if "20 MB" in message:
-                # No automatic route: the Bot API will never serve this file.
-                # Keeping it pending would fail every run forever, so it is
-                # dropped from the queue and reported once, loudly.
-                tg["pending"].remove(item)
-                report.skipped.append(f"message {message_id}: {message}")
+            if "20 MB" in message or "too big" in message.lower():
+                # The Bot API will never serve this file, so there is no point
+                # downloading it again on every run. The post itself is not
+                # lost: it keeps its words, is marked as video-blocked, and the
+                # planner publishes it as a carousel instead.
+                item["too_big"] = True
+                report.skipped.append(
+                    f"message {message_id}: video is too large for the Bot API; "
+                    f"publishing its text instead")
             else:
                 report.errors.append(f"message {message_id}: {message}")
     return report

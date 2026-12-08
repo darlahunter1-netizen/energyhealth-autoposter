@@ -49,6 +49,18 @@ class Post:
     duration: float = 0.0
     thread_id: int = 0        # set in a forum: which topic the post is in
     local_video: bool = False  # the clip is already in the inbox (an export, not a file_id)
+    too_big: bool = False     # the Bot API refused this file for its size
+
+    @property
+    def blocked(self) -> bool:
+        """A video the Bot API cannot hand over, so it can never be rendered.
+
+        Telegram serves a bot files up to 20 MB. A longer testimonial arrives
+        as a post whose `file_id` cannot be downloaded, and a plan built around
+        it fails every slot of the day. The post still has its words, so it is
+        planned as a carousel instead of being dropped.
+        """
+        return bool(self.video) and not self.local_video and self.too_big
 
     @property
     def kind(self) -> str:
@@ -141,7 +153,13 @@ def download_file(token: str, file_id: str, out: Path, size_hint: int = 0) -> Pa
             f"file is {size_hint / 1e6:.1f} MB; the Bot API serves at most 20 MB. "
             "Import this one with the MTProto session instead "
             "(python -m tools.import_channel --mtproto).")
-    info = _call(token, "getFile", {"file_id": file_id})
+    try:
+        info = _call(token, "getFile", {"file_id": file_id})
+    except TelegramError as exc:
+        if "too big" in str(exc).lower():
+            raise TelegramError(
+                f"file is more than the 20 MB the Bot API serves: {exc}") from exc
+        raise
     path = info.get("file_path")
     if not path:
         raise TelegramError("getFile returned no file_path")

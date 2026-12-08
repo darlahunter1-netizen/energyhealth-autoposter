@@ -32,7 +32,7 @@ class Config:
     drive_folder: str = ""
     handle: str = "@abouthealth.en"
     workdir: Path = field(default_factory=lambda: Path(".").resolve())
-    story_slots: tuple[str, ...] = ("09:30", "13:00", "18:30")
+    story_slots: tuple[str, ...] = ("13:00",)
     reel_slot: str = "12:00"
     carousel_slot: str = "19:00"
     timezone_offset: int = 7          # Bangkok, UTC+7, no daylight saving
@@ -41,7 +41,9 @@ class Config:
     def from_env(cls, env: dict[str, str] | None = None,
                  workdir: Path | None = None) -> "Config":
         env = dict(os.environ if env is None else env)
-        slots = env.get("HEALTH_STORY_SLOTS", "09:30,13:00,18:30")
+        # One Story a day, at midday: the Reel is the same clip, and three
+        # Stories of the same person was the owner's complaint, not the plan.
+        slots = env.get("HEALTH_STORY_SLOTS", "13:00")
         return cls(
             buffer_key=env.get("BUFFER_API_KEY", ""),
             organization_id=env.get("BUFFER_ORG_ID", ""),
