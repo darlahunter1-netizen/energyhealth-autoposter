@@ -1600,3 +1600,19 @@ def test_the_reel_chunks_are_readable_not_word_by_word():
     assert all(chunks), chunks
     # two or three words per step; a single word per frame flickers
     assert len(chunks) < len("It's like everything inside just switches on, and the energy starts flowing.".split())
+
+
+def test_a_network_blip_does_not_cost_a_day():
+    """One "Connection reset by peer" must not kill the tick.
+
+    Every step after `watch` - plan, build, publish - used to be skipped
+    because watch exited 1 on any error, so a single dropped connection
+    silently left the account with no posts that day.
+    """
+    import inspect
+    from rizhiykot_health import cli
+
+    source = inspect.getsource(cli.cmd_watch)
+    assert "return 1" not in source.split("report.errors")[-1], \
+        "watch must not fail the run on a reported error"
+    assert "return 0" in source.split("report.errors")[-1]

@@ -60,8 +60,14 @@ def cmd_watch(config: Config, args) -> int:
         print(f"  error: {line}")
     queued = len(intake.tg_state(state)["pending"])
     print(f"queue: {queued} post(s) waiting to be built")
+    # A network blip while asking Telegram for updates is not a failed run.
+    # The old behaviour - exit 1 on any error - killed the whole tick before
+    # the day was planned or built, so a single "Connection reset by peer"
+    # silently cost the account a day of posts. Whatever is already in the
+    # queue can still be built and published, so the error is reported and the
+    # run continues; the next tick asks again.
     if report.errors:
-        return 1
+        print(f"  (continuing: {len(report.errors)} error(s) left for the next tick)")
     return 0
 
 
