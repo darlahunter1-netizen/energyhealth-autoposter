@@ -1805,3 +1805,16 @@ def test_a_refused_post_gives_its_source_back():
     source = inspect.getsource(cli.cmd_publish)
     assert "goes back to the pool" in source
     assert "entry[\"created\"]" in source
+
+
+def test_the_buffer_listing_walks_every_page():
+    """`posts()` returns ten per page; the plan could not be counted from one.
+
+    Reading only the first page made a full ten-post plan look almost empty,
+    so the tick kept building days Buffer would refuse - and the render marked
+    each clip used before the refusal came back.
+    """
+    from rizhiykot_health import buffer as buffer_cli
+
+    assert "pageInfo" in buffer_cli._LIST_QUERY
+    assert "after" in buffer_cli._LIST_QUERY

@@ -300,8 +300,11 @@ def resolve_channel(buffer_key: str, org_id: str, wanted: str) -> Channel:
 
 GRAPHQL_URL = "https://api.buffer.com/graphql"
 
-_LIST_QUERY = """query($input: PostsInput!) {
-  posts(input: $input) { edges { node { id status dueAt channelId text } } }
+_LIST_QUERY = """query($input: PostsInput!, $after: String) {
+  posts(input: $input, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    edges { node { id status dueAt channelId text } }
+  }
 }"""
 
 
@@ -319,17 +322,32 @@ def list_posts_api(buffer_key: str, org_id: str, timeout: int = 60) -> list[Post
 
     if not buffer_key:
         raise BufferError("no BUFFER_API_KEY to list posts with")
-    body = json.dumps({"query": _LIST_QUERY,
-                       "variables": {"input": {"organizationId": org_id}}}).encode()
-    request = urllib.request.Request(
-        GRAPHQL_URL, data=body,
-        headers={"Content-Type": "application/json",
-                 "Authorization": "Bearer " + buffer_key})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            answer = json.loads(response.read().decode("utf-8", "replace"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise BufferError(f"cannot list posts: {exc}") from exc
-    if answer.get("errors"):
-        raise BufferError(f"buffer refused the listing: {answer['errors'][0].get('message')}")
-    return parse_posts((answer.get("data") or {}).get("posts") or {})
+    # The listing is paginated at ten posts a page, and the first page held the
+    # other channels' posts as well as ours. Counting our scheduled posts from
+    # one page undercounted the plan, so a full plan looked half empty and the
+    # tick kept building days Buffer would refuse. Walk every page.
+    posts: list[Post] = []
+    cursor = ""
+    for _ in range(20):
+        body = json.dumps({"query": _LIST_QUERY,
+                           "variables": {"input": {"organizationId": org_id},
+                                         "after": cursor or None}}).encode()
+        request = urllib.request.Request(
+            GRAPHQL_URL, data=body,
+            headers={"Content-Type": "application/json",
+                     "Authorization": "Bearer " + buffer_key})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                answer = json.loads(response.read().decode("utf-8", "replace"))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise BufferError(f"cannot list posts: {exc}") from exc
+        if answer.get("errors"):
+            raise BufferError(
+                f"buffer refused the listing: {answer['errors'][0].get('message')}")
+        page = (answer.get("data") or {}).get("posts") or {}
+        posts.extend(parse_posts(page))
+        info = page.get("pageInfo") or {}
+        cursor = info.get("endCursor") or ""
+        if not info.get("hasNextPage") or not cursor:
+            break
+    return posts
