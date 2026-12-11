@@ -28,10 +28,23 @@
     62490233889
   ],
   "tg": {
-    "offset": 120975432,
-    "pending": [],
+    "offset": 120975433,
+    "pending": [
+      {
+        "message_id": 727,
+        "date": "1796976561",
+        "text": "Отзыв от специалиста в сфере телесных практик!",
+        "file_id": "BAACAgIAAyEFAASNrNTcAAIC12sbr7G8ZIUgDoqrg29DFXZmQdppAAJOogAC0C7gSOG-VSm2oRP7PQQ",
+        "duration": 74.0,
+        "thread_id": 317,
+        "attempts": 1,
+        "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
+        "too_big": true
+      }
+    ],
     "seen": [
-      726
+      726,
+      727
     ]
   },
   "topics_used": [
