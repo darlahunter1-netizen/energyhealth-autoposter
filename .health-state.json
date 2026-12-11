@@ -11,6 +11,7 @@
     29987505021,
     31681343083,
     36770772443,
+    38012648453,
     40978801796,
     45738636100,
     45958105687,
@@ -23,9 +24,7 @@
     71674070758
   ],
   "planned": [
-    27444840864,
-    27444840864,
-    62490233889
+    67351038638
   ],
   "tg": {
     "offset": 120975433,
@@ -37,7 +36,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC12sbr7G8ZIUgDoqrg29DFXZmQdppAAJOogAC0C7gSOG-VSm2oRP7PQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 1,
+        "attempts": 2,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       }
@@ -50,6 +49,7 @@
   "topics_used": [
     "sleep-debt",
     "afternoon-crash",
-    "walking"
+    "walking",
+    "breakfast"
   ]
 }
