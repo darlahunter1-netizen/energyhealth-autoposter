@@ -27,7 +27,7 @@
     67351038638
   ],
   "tg": {
-    "offset": 120975435,
+    "offset": 120975436,
     "pending": [
       {
         "message_id": 727,
@@ -36,7 +36,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC12sbr7G8ZIUgDoqrg29DFXZmQdppAAJOogAC0C7gSOG-VSm2oRP7PQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 3,
+        "attempts": 4,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -47,7 +47,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC2GsjvAECVP21J4-l4Fvfcbm4hT90AALHpgACkXUgSRvB4wwe2oTSPQQ",
         "duration": 131.0,
         "thread_id": 317,
-        "attempts": 1,
+        "attempts": 2,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -60,13 +60,24 @@
         "thread_id": 317,
         "attempts": 0,
         "last_error": ""
+      },
+      {
+        "message_id": 730,
+        "date": "1797939142",
+        "text": "",
+        "file_id": "",
+        "duration": 0.0,
+        "thread_id": 0,
+        "attempts": 0,
+        "last_error": ""
       }
     ],
     "seen": [
       726,
       727,
       728,
-      729
+      729,
+      730
     ]
   },
   "topics_used": [
