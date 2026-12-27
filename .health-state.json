@@ -2,6 +2,7 @@
   "used": [
     726,
     734,
+    736,
     8570748961,
     8808381504,
     13208795419,
@@ -25,9 +26,9 @@
     71674070758
   ],
   "planned": [
-    734,
-    734,
-    8808381504
+    736,
+    736,
+    45958105687
   ],
   "tg": {
     "offset": 120975443,
@@ -39,7 +40,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC12sbr7G8ZIUgDoqrg29DFXZmQdppAAJOogAC0C7gSOG-VSm2oRP7PQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 8,
+        "attempts": 9,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -50,7 +51,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC2GsjvAECVP21J4-l4Fvfcbm4hT90AALHpgACkXUgSRvB4wwe2oTSPQQ",
         "duration": 131.0,
         "thread_id": 317,
-        "attempts": 6,
+        "attempts": 7,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -81,7 +82,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC22srvOf15HZ_qUez_SeG_firss7UAALutAACX_BgSbPuxBV_YlXXPQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 4,
+        "attempts": 5,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -112,19 +113,9 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC32sxF9mUDOiUK3hbZCgMeSvnSdlgAAKbsAACAmyJSeKWBqjtqfsZPQQ",
         "duration": 85.0,
         "thread_id": 316,
-        "attempts": 2,
+        "attempts": 3,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
-      },
-      {
-        "message_id": 736,
-        "date": "1798379481",
-        "text": "",
-        "file_id": "BAACAgIAAyEFAASNrNTcAAIC4GsxF9nU6xHDtieTdDjwiy9n6RbvAAKcsAACAmyJSVFGvOWccUIFPQQ",
-        "duration": 48.0,
-        "thread_id": 316,
-        "attempts": 0,
-        "last_error": ""
       },
       {
         "message_id": 737,
@@ -157,6 +148,7 @@
     "afternoon-crash",
     "walking",
     "breakfast",
-    "evening-light"
+    "evening-light",
+    "stress-cortisol"
   ]
 }
