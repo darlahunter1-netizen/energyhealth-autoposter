@@ -32,7 +32,7 @@
     45738636100
   ],
   "tg": {
-    "offset": 120975443,
+    "offset": 120975444,
     "pending": [
       {
         "message_id": 727,
@@ -41,8 +41,8 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC12sbr7G8ZIUgDoqrg29DFXZmQdppAAJOogAC0C7gSOG-VSm2oRP7PQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 10,
-        "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
+        "attempts": 11,
+        "last_error": "getFile: <urlopen error [Errno 104] Connection reset by peer>",
         "too_big": true
       },
       {
@@ -52,7 +52,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC2GsjvAECVP21J4-l4Fvfcbm4hT90AALHpgACkXUgSRvB4wwe2oTSPQQ",
         "duration": 131.0,
         "thread_id": 317,
-        "attempts": 8,
+        "attempts": 9,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -83,7 +83,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC22srvOf15HZ_qUez_SeG_firss7UAALutAACX_BgSbPuxBV_YlXXPQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 6,
+        "attempts": 7,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -114,9 +114,19 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC32sxF9mUDOiUK3hbZCgMeSvnSdlgAAKbsAACAmyJSeKWBqjtqfsZPQQ",
         "duration": 85.0,
         "thread_id": 316,
-        "attempts": 4,
+        "attempts": 5,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
+      },
+      {
+        "message_id": 738,
+        "date": "1798387479",
+        "text": "",
+        "file_id": "",
+        "duration": 0.0,
+        "thread_id": 0,
+        "attempts": 0,
+        "last_error": ""
       }
     ],
     "seen": [
@@ -131,7 +141,8 @@
       734,
       735,
       736,
-      737
+      737,
+      738
     ]
   },
   "topics_used": [
