@@ -3,6 +3,7 @@
     726,
     734,
     736,
+    737,
     8570748961,
     8808381504,
     13208795419,
@@ -26,9 +27,9 @@
     71674070758
   ],
   "planned": [
-    736,
-    736,
-    45958105687
+    737,
+    737,
+    45738636100
   ],
   "tg": {
     "offset": 120975443,
@@ -40,7 +41,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC12sbr7G8ZIUgDoqrg29DFXZmQdppAAJOogAC0C7gSOG-VSm2oRP7PQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 9,
+        "attempts": 10,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -51,7 +52,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC2GsjvAECVP21J4-l4Fvfcbm4hT90AALHpgACkXUgSRvB4wwe2oTSPQQ",
         "duration": 131.0,
         "thread_id": 317,
-        "attempts": 7,
+        "attempts": 8,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -82,7 +83,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC22srvOf15HZ_qUez_SeG_firss7UAALutAACX_BgSbPuxBV_YlXXPQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 5,
+        "attempts": 6,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -113,19 +114,9 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC32sxF9mUDOiUK3hbZCgMeSvnSdlgAAKbsAACAmyJSeKWBqjtqfsZPQQ",
         "duration": 85.0,
         "thread_id": 316,
-        "attempts": 3,
+        "attempts": 4,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
-      },
-      {
-        "message_id": 737,
-        "date": "1798379481",
-        "text": "",
-        "file_id": "BAACAgIAAyEFAASNrNTcAAIC4WsxF9nnN6VjweJ8N3pAqmzE4ThGAAKdsAACAmyJSUhgHVPVCnFaPQQ",
-        "duration": 55.0,
-        "thread_id": 316,
-        "attempts": 0,
-        "last_error": ""
       }
     ],
     "seen": [
@@ -149,6 +140,7 @@
     "walking",
     "breakfast",
     "evening-light",
-    "stress-cortisol"
+    "stress-cortisol",
+    "hydration"
   ]
 }
