@@ -4,6 +4,7 @@
     734,
     736,
     737,
+    739,
     8570748961,
     8808381504,
     13208795419,
@@ -19,6 +20,7 @@
     45738636100,
     45958105687,
     50203018026,
+    54758242443,
     62490233889,
     64176778952,
     67351038638,
@@ -27,12 +29,12 @@
     71674070758
   ],
   "planned": [
-    737,
-    737,
-    45738636100
+    739,
+    739,
+    54758242443
   ],
   "tg": {
-    "offset": 120975444,
+    "offset": 120975446,
     "pending": [
       {
         "message_id": 727,
@@ -41,8 +43,8 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC12sbr7G8ZIUgDoqrg29DFXZmQdppAAJOogAC0C7gSOG-VSm2oRP7PQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 11,
-        "last_error": "getFile: <urlopen error [Errno 104] Connection reset by peer>",
+        "attempts": 13,
+        "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
       {
@@ -52,7 +54,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC2GsjvAECVP21J4-l4Fvfcbm4hT90AALHpgACkXUgSRvB4wwe2oTSPQQ",
         "duration": 131.0,
         "thread_id": 317,
-        "attempts": 9,
+        "attempts": 11,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -83,7 +85,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC22srvOf15HZ_qUez_SeG_firss7UAALutAACX_BgSbPuxBV_YlXXPQQ",
         "duration": 74.0,
         "thread_id": 317,
-        "attempts": 7,
+        "attempts": 9,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -114,7 +116,7 @@
         "file_id": "BAACAgIAAyEFAASNrNTcAAIC32sxF9mUDOiUK3hbZCgMeSvnSdlgAAKbsAACAmyJSeKWBqjtqfsZPQQ",
         "duration": 85.0,
         "thread_id": 316,
-        "attempts": 5,
+        "attempts": 7,
         "last_error": "file is more than the 20 MB the Bot API serves: getFile: HTTP 400 b'{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: file is too big\"}'",
         "too_big": true
       },
@@ -125,6 +127,16 @@
         "file_id": "",
         "duration": 0.0,
         "thread_id": 0,
+        "attempts": 0,
+        "last_error": ""
+      },
+      {
+        "message_id": 740,
+        "date": "1798561134",
+        "text": "Важно следить за состоянием своих ножек! Сейчас нахожусь в горах и весь день испытывала себя и трассы. Завершаю свой день с заботрй о себе",
+        "file_id": "BAACAgIAAyEFAASNrNTcAAIC5Gsz3W7e9no6-Mjxi3p4h4urzRuzAAKVtwAC8jmYSaYZIa7DMk5oPQQ",
+        "duration": 26.0,
+        "thread_id": 315,
         "attempts": 0,
         "last_error": ""
       }
@@ -142,7 +154,9 @@
       735,
       736,
       737,
-      738
+      738,
+      739,
+      740
     ]
   },
   "topics_used": [
@@ -152,6 +166,7 @@
     "breakfast",
     "evening-light",
     "stress-cortisol",
-    "hydration"
+    "hydration",
+    "steps"
   ]
 }
